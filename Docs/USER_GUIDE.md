@@ -911,7 +911,7 @@ A *part* here is any saved object that draws something: it has a Renderer, or it
 
 Buttons: **Isolate within radius**, and hide or show the parts **inside** or **outside** the radius.
 
-**By name or component**: type comma-separated terms in **Contains** (not case-sensitive). A part matches if any term appears in its name (or, for an addressable part, its preview's name), or with **Match = Component** in one of its component type names. Put `!` before a term to exclude parts that match it, e.g. `pipe, !bracket`. Then **Hide**, **Show**, **Isolate**, or **Select** the matches.
+**By name or component**: type comma-separated terms in **Contains** (not case-sensitive). A part matches if any term appears in its name (or, for an addressable part, its preview's name), or with **Match = Component** in one of its component type names. Put `!` before a term to exclude parts that match it, e.g. `pipe, !bracket`. The match runs when you press **Enter**, click out of the box, or stop typing for a moment, not on every keystroke; while text is waiting the count line says so. Then **Hide**, **Show**, **Isolate**, or **Select** the matches.
 **When to use:** Reaching parts buried inside the hull, checking one room's furniture without the walls in the way, or locking big hull panels so clicks reach the small parts behind them (Affect = Picking, select the panels, **Lock selected**).
 
 **Caveats:**

@@ -1002,10 +1002,30 @@ public class JointAssistWindow : EditorWindow
             if (jsa != null) { Debug.Log(log); return jsa; }
         }
 
+        // Path 1.4: a stock game part placed by its own AddressableLoader (e.g. a cut point dropped into a hull
+        // section). Its joint type comes from its own asset. The AddressableComponentLoader further up belongs to the
+        // section and does not register this part, so Path 1.5 must not guess the type from it: that labelled a
+        // PRF_Cutpoint_Bridge under Engineering as JOINT_Panel_Ext ("will NOT auto-joint") because every entry of
+        // that loader was a hull panel.
+        bool ownLoaderNearer = false;
+        for (var t = go.transform; t != null; t = t.parent)
+        {
+            if (t.TryGetComponent<BBI.Unity.Game.AddressableLoader>(out var al0) && !string.IsNullOrEmpty(al0.assetGUID))
+            {
+                ownLoaderNearer = true;
+                var jsa0 = EnrichedJsaName(al0.assetGUID);
+                log += $"\n  P1.4: own AddressableLoader on '{t.name}' guid={al0.assetGUID} → {jsa0 ?? "miss"}";
+                if (jsa0 != null) { Debug.Log(log); return jsa0; }
+                break;
+            }
+            if (t != go.transform && t.TryGetComponent<BBI.Unity.Game.AddressableComponentLoader>(out _)) break;
+        }
+
         // Path 1.5: baked parts — look up this GO's StructurePart in the ancestor ACL,
         // which stores the SP_Mat address regardless of GO name.
-        if (go.GetComponent<BBI.Unity.Game.StructurePart>() != null ||
-            go.GetComponent<FakeStructurePart>() != null)
+        if (!ownLoaderNearer &&
+            (go.GetComponent<BBI.Unity.Game.StructurePart>() != null ||
+             go.GetComponent<FakeStructurePart>() != null))
         {
             BBI.Unity.Game.AddressableComponentLoader acl = null;
             for (var t = go.transform.parent; t != null; t = t.parent)

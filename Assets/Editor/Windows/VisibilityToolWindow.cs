@@ -54,6 +54,14 @@ public class VisibilityToolWindow : EditorWindow
 
     FilterField filterField = FilterField.Name;
     string filterText = "";
+    // The match is not re-run on every keystroke: the typed text is applied on Enter, when the box loses focus, or
+    // after a short pause in typing, and the match list is kept until the applied text, the field or the parts change.
+    string appliedFilter = "";
+    double filterEditTime = -1;
+    const double FilterDelay = 0.4;
+    List<Part> matchCache;
+    string matchKey;
+    List<Part> matchParts;
 
     // ---- state ----
     List<Part> parts;
@@ -83,6 +91,12 @@ public class VisibilityToolWindow : EditorWindow
     }
 
     void MarkDirty() { partsDirty = true; Repaint(); }
+
+    // Called about ten times a second: repaint once the typing pause has passed so the pending "Contains" text is applied.
+    void OnInspectorUpdate()
+    {
+        if (filterEditTime >= 0 && EditorApplication.timeSinceStartup - filterEditTime >= FilterDelay) Repaint();
+    }
 
     void OnSelectionChanged()
     {
@@ -249,14 +263,36 @@ public class VisibilityToolWindow : EditorWindow
     {
         EditorGUILayout.LabelField("By name or component", EditorStyles.boldLabel);
         filterField = (FilterField)EditorGUILayout.EnumPopup("Match", filterField);
+        const string ctl = "VisibilityContains";
+        var ev = Event.current;
+        bool focused = GUI.GetNameOfFocusedControl() == ctl;
+        bool enter = focused && ev.type == EventType.KeyDown && (ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter);
+        GUI.SetNextControlName(ctl);
+        EditorGUI.BeginChangeCheck();
         filterText = EditorGUILayout.TextField(new GUIContent("Contains",
-            "Comma-separated, case-insensitive. A part matches if any term is found. Prefix a term with ! to exclude."), filterText);
+            "Comma-separated, case-insensitive. A part matches if any term is found. Prefix a term with ! to exclude. " +
+            "Applied on Enter, or shortly after you stop typing."), filterText);
+        if (EditorGUI.EndChangeCheck()) filterEditTime = EditorApplication.timeSinceStartup;
+        bool pending = filterText != appliedFilter;
+        if (pending && (enter || !focused || (filterEditTime >= 0 && EditorApplication.timeSinceStartup - filterEditTime >= FilterDelay)))
+        {
+            appliedFilter = filterText; filterEditTime = -1; pending = false;
+        }
 
-        var terms = ParseTerms(filterText, out var excludes);
-        if (terms.Count == 0 && excludes.Count == 0) return;
+        var terms = ParseTerms(appliedFilter, out var excludes);
+        if (terms.Count == 0 && excludes.Count == 0)
+        {
+            if (pending) EditorGUILayout.LabelField("typing… (Enter to apply)", EditorStyles.miniLabel);
+            return;
+        }
 
-        var matches = parts.Where(p => Matches(p, terms, excludes)).ToList();
-        EditorGUILayout.LabelField($"{matches.Count} parts match");
+        string key = appliedFilter + "\n" + filterField;
+        if (matchCache == null || matchKey != key || !ReferenceEquals(matchParts, parts))
+        {
+            matchCache = parts.Where(p => Matches(p, terms, excludes)).ToList(); matchKey = key; matchParts = parts;
+        }
+        var matches = matchCache;
+        EditorGUILayout.LabelField(pending ? $"{matches.Count} parts match \"{appliedFilter}\"  (typing… Enter to apply)" : $"{matches.Count} parts match");
         GUI.enabled = matches.Count > 0;
         using (new EditorGUILayout.HorizontalScope())
         {
