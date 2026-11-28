@@ -98,8 +98,8 @@ If the game sits on the loading screen for more than ten minutes, treat it as a 
 |---|---|---|
 | Furniture and props | 1,747 | 32.1 % |
 | Decks, walls, stairs and doors | 1,015 | 18.7 % |
-| Machinery, power and weapons | 848 | 15.6 % |
 | Pipes and cables | 863 | 15.9 % |
+| Machinery, power and weapons | 848 | 15.6 % |
 | Cut points | 268 | 4.9 % |
 | Lights | 258 | 4.7 % |
 | Hull panels | 237 | 4.4 % |
@@ -124,7 +124,7 @@ The floating corpse and its suit (14 parts) spawn in one of six places. In this 
 
 ### Loose parts
 
-At spawn the main structure is one body of 5,162 parts (v0.9.13, calculated: every part added since the census is jointed to the ship). Two fittings are loose in this build: a railing and a thruster terminal.
+At spawn the main structure is one body of 5,257 parts (v0.9.14, calculated: every part added since the census is jointed to the ship, and the v0.9.14 census of the Rocinante flagged no hull part, pipe or cut point). Two fittings are loose in this build: a railing and a thruster terminal.
 
 | | |
 |---|---|
@@ -220,12 +220,12 @@ The ship comes in three versions, each listed as its own ship in Free Play and o
 |---|---|---|---|
 | What differs | | Colors as an independent warship, keel railgun with its ammo crate and 2 generators on the breech, Belter posters, less furniture | Colors, 24 external tanks on trusses, point defense cannons removed, own bay pose, Belter posters, less furniture |
 | How it is picked | Own ship entry | Own ship entry | Own ship entry |
-| Live parts at spawn | 5,345 (v0.9.13, see Parts) | 5,247 | 5,768 (5,828 as a ghost ship) |
-| Parts counted by the joint pass | 5,343 | 5,245 as a normal ship, 5,305 as a ghost ship | 5,766 as a normal ship (logged), 5,826 as a ghost ship |
-| Headroom under the part ceiling | 3,607 | 3,705 (3,645 as a ghost ship) | 3,184 (3,124 as a ghost ship) |
-| Main structure | 5,162 | 5,069 | 5,638 as a ghost ship |
+| Live parts at spawn | 5,440 (v0.9.14, see Parts) | 5,342 | 5,863 (5,923 as a ghost ship) |
+| Parts counted by the joint pass | 5,438 (calculated) | 5,340 as a normal ship (logged), 5,400 as a ghost ship | 5,861 as a normal ship, 5,921 as a ghost ship (calculated) |
+| Headroom under the part ceiling | 3,512 | 3,610 (3,550 as a ghost ship) | 3,089 (3,029 as a ghost ship) |
+| Main structure | 5,257 | 5,164 | 5,733 as a ghost ship |
 | Loose parts | 183 in 159 bodies | about 180 in 156 bodies | 190 in 160 bodies, as a ghost ship |
-| Cut points | 260 | 260 | 343 |
+| Cut points | 268 | 268 | 351 |
 | Size (length x beam x height) | 133.7 x 54.6 x 46.3 m | same | 133.7 x 67.2 x 55.1 m |
 | Estimated mass | at least 274 t | same | about 400 t (see Mass) |
 | Wall posters at 30 spots | MCRN | Belter | Belter |
@@ -295,7 +295,7 @@ The game works out a part's mass from its material density and the volume of its
 
 | | |
 |---|---|
-| Cut points | 260 |
+| Cut points | 268 |
 | Forced joint groups (MJC) | 94 (counted on an earlier build) |
 | Reactor mount | 4 slanted beams, each tied to a reactor panel and the cryo room floor by a cut point |
 | Forward hull groups | 9, tied by 15 internal cut points; the largest ventral panel is a group of its own |
@@ -405,6 +405,7 @@ The lore gives performance figures for the Epstein drive in general, not for thi
 | Dimensions, per-section sizes | Part bounds in the Unity editor |
 | Volume | Calculated from part bounds, as described above |
 | Mass | Calculated with the game's own formula from mesh volume and material density, plus game-reported masses for stock parts |
+| v0.9.14 figures | The v0.9.13 figures plus 95 parts on every variant (see the note at the top). Rocinante checked on a load of 28 November: 5,340 counted. The main structure and headroom rows are calculated from those counts |
 | v0.9.13 figures | The v0.9.12 figures changed by the parts log: 26 parts from the invisible-wall splits (8 point defense legs, 2 Engineering roofs, 16 heat exchanger rod banks) less 2 fuel pipe pieces; the Gas variant hides the 8 legs. Gas variant checked on a load of 26 November: 5,766 counted, 6 more than calculated |
 | v0.9.12 figures, 25 November | The 24 November figures less the 6 point defense mounts (merged into trusses and gun bodies); Rocinante checked on a load of 25 November: 5,221 counted, as calculated. Largest mesh and part ceiling from the same load's log |
 | v0.9.12 figures, 24 November | The v0.9.11 figures changed by the parts logged while building (`.claude/parts_ledger.md`): 5 ceiling slot covers, 12 generator status lights, 6 ammo posters, 8 injector nozzles of 5 parts replacing 8 of 6 pipe pieces; Rocinante also 1 railgun poster and 2 generators of 8 parts. Rocinante checked on a load of 24 November: 5,211 counted, 2 under the calculation. Then 16 reaction mass tanks on every variant; a second Rocinante load counted 5,227 |
