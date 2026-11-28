@@ -76,7 +76,7 @@ All paths start with `Tachi/`.
 | 4-5 | Vents | Left as they are (user) |
 | 6-7 | Heat exchangers | All 16 split into block + rods (rods capped); room-facing walls on the blocks remain (~127 m2) |
 | 8 | Bevel hulls | Engineering_8 and _23 plated; the rest open partly to outside, left |
-| 9 | Engineering_4 | Not done |
+| 9 | Engineering_4 | Fixed 28 Nov. It was not a deep pocket: the mesh was a thin panel plus a stray 2 cm fragment 5 m away, which stretched the collider from 0.57 to 35.9 m3. Fragment removed, panel closed |
 | 10-11 | Floor edges, filters | seg02/05 and both filters plated; seg01 had nothing reachable |
 | 12 | Torpedo collars/tubes | 6 plated; TubeCollar_Top_1 and _Bottom_2 had nothing reachable |
 | 13 | Engine bell | Dropped (user) |
