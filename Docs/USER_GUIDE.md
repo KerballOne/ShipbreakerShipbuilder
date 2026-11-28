@@ -1010,6 +1010,8 @@ The most frequently needed context menu item. After duplicating or adding a GO u
 
 **Caveat:** The parent ACL must already have at least one entry of the same component type as a reference. If you are adding a completely new component type with no existing ACL entry, the tool will tell you rather than insert a broken entry — you will need to set up that entry manually.
 
+**Pieces cut from a part.** The lookup is by name, so a piece that was split off and renamed (for example `<Part>_Post` cut from `<Part>`) shows "no match found" for every component. Give it the addresses of the part it was cut from instead: ClaudeBridge `aclregister {path:<piece>, from:<source part>}` (section 10.1), then save. The Ship Validator reports such pieces as "StructurePart not registered in any ACL", once per ship variant.
+
 **Why copying does not copy addressable wiring:** Unity's Ctrl+D duplicates the GO and all components, but the asset addresses live in the parent's ACL (`componentValues` array), not on the component itself. The duplicated GO has no entry in any ACL until you register it.
 
 #### `GameObject / Shipbuilder / Lock In Rescale — Selected`
@@ -1566,6 +1568,14 @@ These exceptions appear in the Unity console during normal editor use and do not
 | `capture` | Render a camera at a given pose to `.claude/bridge/shots/<name>.png` |
 | `catalog` | Render game parts to thumbnails in `.claude/bridge/catalog/` |
 | `group`, `place`, `move`, `delete` | Create a container, place an `AddressableLoader` part by its bounds (`center` + `floorY`), reposition, or remove |
+| `deletemany` | `{paths:[..], force}` removes many objects with one prefab save. Use it for anything more than a few objects: `delete` re-saves the whole ship prefab for every object, so a loop of `delete` calls makes the editor refresh once per object. Afterwards run `validate`; if it reports null loader entries, run `aclpurge` and save |
+| `select`, `getselection` | `{under, filter, frame}` selects the children of `under` whose names match the regular expression `filter` and frames them in the Scene view; `getselection` reports the path and position of what is selected now |
+| `validate` | Runs the Ship Validator on the ship and its variants and returns the issues |
+| `aclpurge`, `aclrepair` | `aclpurge {path, dry}` (or `{asset, dry}` for a prefab asset) drops loader entries whose component no longer exists, which deleting registered parts leaves behind; `aclrepair {dry}` fixes blank and duplicate loader entries after objects were deleted inside a prefab |
+| `aclregister`, `aclcopy` | `aclregister {path, from}` registers a part's StructurePart and blueprint in the nearest loader with the same addresses as the part `from` (for pieces cut from a part, see 2.2); `aclcopy {path, from, field, dry}` gives a registered part the same asset as `from` for one loader field, and without `from` only reports the current address |
+| `aclmove` | `{paths:[..], to, dry}` moves the loader entries of each part's own components into the loader on the object `to` (which must be above the parts), addresses unchanged. Use it after parts were moved to another place in the hierarchy and their entries stayed in a loader that is no longer above them: the game still resolves such entries, but the Components window then shows "(none)" and the Joint Compatibility Check reports the wrong joint type, because the editor tools only read loaders above the part. Do not use it on a loader whose list a variant overrides by position (look for `componentValues.Array.data[..]` overrides on that loader in the variant prefab): removing entries shifts the positions |
+| `mjcgroups`, `mjcregroup`, `reorderkids` | Report the MandatoryJointContainer groups under a path in a prefab, move parts between groups, and set the order of a group's children (`{prefab, parents:{group:[child, ..]}, dry}`). The order matters: at spawn the part that comes first in the hierarchy searches for the joint |
+| `prefabdelete`, `setactive` | `prefabdelete {asset, names:[..], dry}` deletes objects inside a prefab asset; `setactive {paths, active}` switches scene objects on or off (inactive parts are not jointed) |
 | `wall` | Place a baked board (or any baked prefab via `asset`) resized with Lock In Rescale; `glass`, or `material` for a text sign, and `oi` for a display name |
 | `stripcomponents`, `setsoloader` | `{path, types:[..], dry}` removes named component types from one object (e.g. a stray StructurePart on a loader object); `{paths:[..], sp, bp}` re-points per-object loaders at another StructurePartAsset or blueprint (omit `sp`/`bp` to list) |
 | `clone`, `setoi` | `clone` copies the part's loader entries from every loader above the source, so do not clone into the object that holds them. Copy one baked part already in the ship (e.g. a spare gun barrel); `setoi` gives its StructureParts the same display-name asset as the originals (omit `oi` to list) |
@@ -1736,10 +1746,14 @@ Anything placed in such a pocket is inside the part's collider. A pipe cut point
 
 1. Never move the point where a line leaves the interior wall; it has a counterpart pipe on the other side.
 2. Test every pipe end and cut point against the convex hull of each hull part nearby, not against the visible mesh.
-3. Put the cut point on the last straight stretch of pipe that is clear of the part's collider, as close to the part as it fits. Follow it with one short piece of pipe that runs on into the part.
-4. A cut point right against a junction box is redundant: the box can be cut.
-5. A long main that passes through several parts runs straight through them, with an inline cut point on each open stretch near where it enters a part.
-6. Do not leave pipe that no longer comes from a wall. A piece whose upstream connection was removed is jointed to nothing and floats away at spawn.
+3. End each run on a full flat face of a hull part: the whole cross-section of the pipe must land on one flat face. Go straight out of the wall if that works. If not, use one 90 degree turn (along the wall either way, or fore or aft). If that does not work either, side-step: turn, run a short way, turn back out onto a flat stretch. Never end on a floor or a ceiling.
+4. A face that is not flat across the full width of the pipe (a panel edge, a step, a curved wall) is not an end face. Skip it and turn toward another. Test this with a bundle of rays over the pipe's cross-section (bridge `meshcast`), not with one ray down the centre line: a pipe half over a panel edge passes a centre-line test.
+5. The cut point is the last piece and sits flush on the hull face, outside the part's collider: hull, cut point, pipe. Use the baked cut point that carries nothing (see "Parts that glow" below). Do not put a piece of pipe between the cut point and the hull: plain pipe does not joint to a hull panel, so that piece adds a part and holds nothing. The same order applies to a short branch from a junction box to the hull: hull, cut point, pipe, box.
+6. Where a run ends on a part the player can tear off with the grapple (a filter, a vent), end it with a plain piece of pipe and no cut point.
+7. A cut point right against a junction box is redundant: the box can be cut.
+8. A long main that passes through several parts runs straight through them, with an inline cut point on each open stretch near where it enters a part.
+9. Do not leave pipe that no longer comes from a wall. A piece whose upstream connection was removed is jointed to nothing and floats away at spawn.
+10. When old runs are cleared out by following pieces that touch each other, stop at fuel cans, tanks and risers. A riser that stands on a fuel can touches the short run beside it, and following the chain removes the can and the foot of the riser with it. Afterwards check that every riser still reaches its can or tank.
 
 **Closing a pocket so the collider is visible**
 
@@ -1769,6 +1783,23 @@ Things learned doing this on a whole ship:
 - Check every changed part with textured renders of the original and the new mesh from two sides before calling it done.
 - A cap that closes the end of an open, U-shaped piece shows. Clip it to the area where the neighbouring piece sits right behind it.
 - New objects made by a split exist only in the base prefab's list of objects. A variant that swaps materials or switches parts off per object does not cover them: set its materials and switch them off in the variant too.
+
+**Checking that a hull group can be released**
+
+A hull group (the parts under one `MandatoryJointContainer`) is only useful if nothing holds it to the rest of the ship except cut points and parts the player can pull off. Check this from an in-game spawn census, not from the editor:
+
+1. Take the census joint graph and remove every cut point and every yankable part.
+2. Walk the joints from the group's remaining parts. Anything reached outside the group is a tie that cannot be broken.
+3. For each tie, look at how far it reaches on its own. A tie that ends after a few dozen parts is usually a neighbouring assembly with its own cut points (an airlock's outer section, for example) and is fine. A tie that runs on into the ship is the real one.
+
+Things that caused ties on a real ship:
+- **Mounted equipment with a prop type.** The rule "panels in different groups do not joint to each other" only covers panel to panel. A part with a mount type (`JOINT_PropMount`) joints to exterior panels in any group it touches. Give equipment that is really part of the hull the hull panel type, and give the small pieces that hang on it a yankable type that joints to panels (the ladder type works).
+- **A pipe beside a panel edge.** Pipes that carry a junction type joint to hull panels. The game compares planes, not distance, so a pipe whose side facet lies in the same upright plane as a long panel edge can joint to that panel across a gap of most of a metre. Do not move the pipe or trim the panel: turn the pipe piece about its own axis by half a facet (5.6 degrees for the stock 32-sided pipe). Its ends still meet its neighbours and nothing looks different.
+- **Loader entries left behind.** After parts are moved into groups, their loader entries can sit in a loader that is no longer above them. The game still reads them, but the Components window shows "(none)" and the Joint Compatibility Check reports the wrong type. Move the entries (bridge `aclmove`).
+
+**One-way joints.** When the editor check finds a joint only when one of the two parts searches, the contact is being won by luck. Moving the part a few millimetres rarely fixes it. Give the two parts one true flat contact: flatten the facing faces of both meshes onto the same plane and write those triangles first in each mesh.
+
+**Baked copies of coolant parts.** A baked coolant part needs the stock "make safe on disconnect" component (`MachinePartActionsComponent`), or it stays dangerous after the coolant system has been shut down. A copy placed from the bare baked prefab does not have it. Copy an instance in the ship that does (bridge `clone`), and check with `.claude/baked_cryo_audit.py` before a release.
 
 **Parts that glow when a line reaches them**
 

@@ -167,6 +167,7 @@ public static class ClaudeBridge
                 case "bayshow": result = BayShow(cmd); break;
                 case "restructure": result = Restructure(cmd); break;
                 case "aclcopy": result = AclCopy(cmd); break;
+                case "aclmove": result = AclMove(cmd); break;
                 case "aclregister": result = AclRegister(cmd); break;
                 case "stripcomponents": result = StripComponents(cmd); break;
                 case "splitpart": result = SplitPart(cmd); break;
@@ -2729,6 +2730,45 @@ public static class ClaudeBridge
             EditorUtility.SetDirty(acl);
         }
         return new JObject { ["path"] = (string)cmd["path"], ["added"] = added, ["had"] = had };
+    }
+
+    // { op:"aclmove", paths:["Tachi/.../Part", ...], to:"Tachi/.../LoaderObject", dry:true }
+    // Moves the loader entries of each part's own components out of whatever AddressableComponentLoader holds them and
+    // into the loader on `to` (addresses unchanged). For parts that were moved in the hierarchy and left their entries
+    // in a loader that is no longer above them: the game still resolves those, but editor tools only read loaders above
+    // the part. Do not use on a loader a variant overrides by index (check the variant's componentValues overrides).
+    static JToken AclMove(JObject cmd)
+    {
+        bool dry = (bool?)cmd["dry"] ?? false;
+        var toT = Find((string)cmd["to"]); if (toT == null) throw new Exception("Not found: " + cmd["to"]);
+        var dst = toT.GetComponent<BBI.Unity.Game.AddressableComponentLoader>(); if (dst == null) throw new Exception("No AddressableComponentLoader on " + cmd["to"]);
+        var all = toT.root.GetComponentsInChildren<BBI.Unity.Game.AddressableComponentLoader>(true);
+        int moved = 0, already = 0, dropped = 0; var from = new Dictionary<string, int>(); var touched = new HashSet<BBI.Unity.Game.AddressableComponentLoader>();
+        foreach (var pp in cmd["paths"])
+        {
+            var t = Find((string)pp); if (t == null) throw new Exception("Not found: " + pp);
+            if (!t.IsChildOf(toT)) throw new Exception(pp + " is not under " + cmd["to"]);
+            foreach (var acl in all)
+            {
+                if (acl == dst || acl.componentValues == null) continue;
+                foreach (var cv in acl.componentValues.Where(x => x != null && x.component != null && x.component.transform == t).ToList())
+                {
+                    string k = PathOf(acl.gameObject); from[k] = (from.TryGetValue(k, out var n) ? n : 0) + 1;
+                    bool has = dst.componentValues.Any(x => x != null && x.component == cv.component && x.field == cv.field);
+                    if (has) { already++; dropped++; } else moved++;
+                    if (dry) continue;
+                    if (!has) dst.componentValues.Add(new BBI.Unity.Game.AddressableComponentValue { component = cv.component, field = cv.field, address = cv.address });
+                    acl.componentValues.Remove(cv); touched.Add(acl);
+                }
+            }
+        }
+        if (!dry)
+        {
+            touched.Add(dst);
+            foreach (var acl in touched) { EditorUtility.SetDirty(acl); PrefabUtility.RecordPrefabInstancePropertyModifications(acl); Dirty(acl.gameObject); }
+        }
+        var fj = new JObject(); foreach (var kv in from) fj[kv.Key] = kv.Value;
+        return new JObject { ["dry"] = dry, ["moved"] = moved, ["alreadyInTarget"] = already, ["from"] = fj, ["targetEntries"] = dst.componentValues.Count };
     }
 
     // { op:"aclcopy", path:"Tachi/.../Part", from:"Tachi/.../OtherPart", field:"m_StructurePartAsset", dry:true }

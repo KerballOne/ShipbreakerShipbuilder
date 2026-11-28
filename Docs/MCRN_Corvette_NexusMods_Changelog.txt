@@ -1,5 +1,16 @@
 === Ships (MCRN Tachi, Rocinante, Beratnas Gas Hauler) ===
 
+0.9.14
+Engineering hull: it now comes apart in four sections (dorsal, ventral, port, starboard), like the fore hull. Eight cut points inside the crawlspace hold the sections together: one at each corner recess and one under the ceiling at each seam. A poster on the inside of the sealed hatch shows where they are.
+Engineering hull: the wall panels, the ceiling ring, the corner pieces and the recess walls were rebuilt as closed pieces, so the invisible walls around the old bevelled panels are gone and the crawlspace side is plain brick.
+Engineering deck pipes: every fuel and coolant pipe now runs from the inner wall to a flat hull face and ends in a cut point on the hull. The cut points are named Cut Point.
+Coolant ring on the second deck: it is one continuous ring now, with junction boxes that stub to the hull.
+Heat exchangers are hull panels now and stay with their own hull section. The thermal couples sit flush on them and can still be pulled off.
+Cabins: the cabins are now cut out of the main room's volume, which should stop a cabin door showing both sides as unpressurized.
+Deck floor plates keep their collider once cut free (they could not be grabbed or furnaced before).
+Mid hull: the openings behind the two mid vents are open once a vent is pulled off.
+Point defense tunnel end labels read the right way round.
+
 0.9.13
 Fuel pipes: the red fuel pipes can now be cut at cutter level 1 and by demo charges, like the stock ones.
 Backup power cell emergency lights always work; they no longer roll the random broken or flickering chance.

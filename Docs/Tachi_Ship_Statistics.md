@@ -2,7 +2,7 @@
 
 A custom salvage ship for Hardspace: Shipbreaker, modeled on the MCRN Corvette-class light frigate *Tachi* from *The Expanse*.
 
-Version 0.9.13, 26 November 2026. The v0.9.13 figures are the v0.9.12 figures changed by the parts log: to cut down invisible walls, the four aft point defense end frames were split into a bridge and two legs, Engineering 25 and 27 into a wall and a roof, and the 16 heat exchangers into a block and a rod bank (26 parts more), and two fuel pipe runs were shortened (2 parts fewer). That is 24 parts more on the MCRN Tachi and the Rocinante, and 16 on the Gas variant, which switches the 8 legs off with its point defense nests. The Gas variant was loaded on this build and the game counted 5,766 parts, 6 more than calculated. The v0.9.12 figures (25 November) were the first v0.9.12 figures (24 November) less 6 parts on every variant: the six point defense mounts were merged into their trusses and gun bodies. The Rocinante was loaded on this build and the game counted 5,221 parts, as calculated. The hanging suit's mesh was reduced, so the largest mesh is now a stock helmet (14,996 vertices) and the part ceiling rose to 8,950. The first v0.9.12 figures were the v0.9.11 figures below changed by simple arithmetic from the parts log kept while building, not a new census: on every variant 5 slot covers close the gaps in the Engineering ceiling, the four generators became the stock generator with its 3 status lights each (12 lights), 6 PDC ammo posters hang on the ammo crates, and the 8 reactor injector nozzles (6 pipe pieces each) became a 5-part thruster nozzle (8 parts fewer); the Rocinante also gains its railgun ammo poster and 2 generators on the railgun breech (17 parts). The Rocinante was then loaded on this build: the game counted 5,211 parts, 2 fewer than calculated. After that load, 16 reaction mass tanks were hung under the cryo deck plates on every variant (16 parts). A second Rocinante load with the tanks counted 5,227, as calculated. The v0.9.11 figures were the v0.9.10 measurements below changed by simple arithmetic: the cryo ring was rebuilt with longer pipes (12 straight pipes fewer, 2 cut points more, so 10 parts fewer on every variant), and ghost ships carry a 60th Protomolecule node. The Rocinante's count was logged on a load of this build (5,181 parts, normal ship). The paragraph below describes the v0.9.10 measurements. The MCRN Tachi figures, its categories and its loose parts are from a load of the v0.9.10 build on 23 November, with the mod's spawn census. The Gas Hauler's part counts, loose parts and cut points are from a load of the same day as a ghost ship; its normal-ship counts are those less its 59 nodes. The Rocinante was not loaded on this build: its figures are its v0.9.9 counts plus the 94 parts the base ship gained (the point defense housings rebuilt, the rings cut in eight, the fore hull regrouped). The section tables are from the v0.9.8 census and were not re-measured. "Measured" means taken from the game or the editor on that build. "Estimate" means calculated, with the method given.
+Version 0.9.14, 28 November 2026. The Rocinante part count is the one the game logged on a load of this build (5,340). The MCRN Tachi and Gas variant counts are their v0.9.13 figures plus the same 95 parts; neither was loaded on this build. The 95 are: 61 pipes (every Engineering deck pipe now runs to the hull and ends in a cut point, and the cryo ring is continuous with junction boxes), 23 hull panels (the Engineering wall panels, ceiling ring, recess walls and corner pieces were rebuilt as closed pieces), 8 cut points between the four new Engineering hull groups, one poster, and 2 that the parts log does not account for. Mass, loose items and the body counts further down are still the v0.9.13 figures: the rebuilt hull panels are now closed solids, which changes their computed mass, and that has not been recalculated.
 
 ## At a glance
 
@@ -11,12 +11,12 @@ Version 0.9.13, 26 November 2026. The v0.9.13 figures are the v0.9.12 figures ch
 | Length (engine bell to antenna tip) | 133.7 m |
 | Beam (port to starboard, over the gun mounts) | 54.6 m (Gas variant, over the tank racks: 67.2 m) |
 | Height (dorsal to ventral) | 46.3 m (Gas variant: 55.1 m) |
-| Parts counted at load | 5,343 (MCRN Tachi) · 5,245 (Rocinante) · 5,766 (Gas variant, logged), all v0.9.13 |
+| Parts counted at load | 5,438 (MCRN Tachi, calculated) · 5,340 (Rocinante, logged) · 5,861 (Gas variant, calculated), all v0.9.14 |
 | As a ghost ship | 60 Protomolecule nodes and 252 growth patches more (see Ghost ship content) |
-| Cut points | 260 (Gas variant: 343) |
+| Cut points | 268 (Gas variant: 351) |
 | Loose items at spawn | 183 (props, pickups and one floating corpse, in one of six places) |
 | Estimated mass | at least 274 t (Gas variant: about 400 t; see Mass) |
-| Download size | 202 MB (zip, all three variants) |
+| Download size | 204 MB (zip, all three variants) |
 | Load time on the test PC | 45 to 138 s |
 
 ---
@@ -73,12 +73,12 @@ If the game sits on the loading screen for more than ten minutes, treat it as a 
 
 | | |
 |---|---|
-| Live parts at spawn (every piece the game simulates) | 5,345 (v0.9.13; 5,321 on v0.9.12) |
-| Parts counted by the game's joint pass | 5,343 (v0.9.13; 5,319 on v0.9.12) |
+| Live parts at spawn (every piece the game simulates) | 5,440 (v0.9.14, calculated; 5,345 on v0.9.13) |
+| Parts counted by the game's joint pass | 5,438 (v0.9.14, calculated; 5,343 on v0.9.13) |
 | Objects in the ship that never become parts | 260 (see below) |
 | Largest mesh | `SM_Bodysuit_Mesh_Helmet` (a stock suit helmet), 14,996 vertices |
 | Part ceiling at that mesh size | 8,950 |
-| Headroom | 3,607 parts |
+| Headroom | 3,512 parts |
 
 **The part ceiling.** While the ship loads, the game multiplies the number of parts by the vertex count of the largest single mesh. If that product passes 134,217,728 the game crashes on load. With the current largest mesh that allows 8,950 parts. Adding parts, or adding one mesh larger than 14,996 vertices, both use up the headroom. The rebuilt point defense housings took the ship's own largest mesh (18,291 vertices) below the stock suit's, and in v0.9.12 the hanging suit's mesh was reduced from 17,136 to 4,813 vertices.
 
@@ -96,16 +96,16 @@ If the game sits on the loading screen for more than ten minutes, treat it as a 
 
 | Category | Parts | Share |
 |---|---|---|
-| Furniture and props | 1,746 | 32.7 % |
-| Decks, walls, stairs and doors | 1,015 | 19.0 % |
-| Machinery, power and weapons | 848 | 15.9 % |
-| Pipes and cables | 800 | 15.0 % |
-| Cut points | 260 | 4.9 % |
-| Lights | 258 | 4.8 % |
-| Hull panels | 214 | 4.0 % |
+| Furniture and props | 1,747 | 32.1 % |
+| Decks, walls, stairs and doors | 1,015 | 18.7 % |
+| Machinery, power and weapons | 848 | 15.6 % |
+| Pipes and cables | 863 | 15.9 % |
+| Cut points | 268 | 4.9 % |
+| Lights | 258 | 4.7 % |
+| Hull panels | 237 | 4.4 % |
 | Structural frame | 204 | 3.8 % |
 
-The category table is from the v0.9.10 census of the MCRN Tachi. Against v0.9.9 the rebuilt point defense housings add 91 machinery parts, and the regrouped fore hull adds 4 cut points. In v0.9.11 the rebuilt cryo ring has 12 straight pipes fewer and 2 cut points more. In v0.9.12 the posters and the 16 reaction mass tanks add 22 furniture parts, the generator status lights 12 lights, the ceiling slot covers 5 hull panels, and the new injector nozzles count 8 pipe parts fewer. The six point defense mounts were also merged into their trusses and gun bodies (6 machinery parts fewer). The section tables are from the v0.9.8 census of the Rocinante, with the MCRN Tachi's 106 extra furniture parts added to the interior, where they all are. Four pipe pieces at the fore thermal vents carry the cut point type so that they do not joint to the vents; they are counted here as pipe.
+For v0.9.14 the table is the v0.9.13 table plus the parts log: pipes and cables +63 (61 logged and the 2 unattributed parts), hull panels +23, cut points +8, furniture and props +1. The pipe cut points on the Engineering deck were rebuilt in this version and were not recounted. The category table is from the v0.9.10 census of the MCRN Tachi. Against v0.9.9 the rebuilt point defense housings add 91 machinery parts, and the regrouped fore hull adds 4 cut points. In v0.9.11 the rebuilt cryo ring has 12 straight pipes fewer and 2 cut points more. In v0.9.12 the posters and the 16 reaction mass tanks add 22 furniture parts, the generator status lights 12 lights, the ceiling slot covers 5 hull panels, and the new injector nozzles count 8 pipe parts fewer. The six point defense mounts were also merged into their trusses and gun bodies (6 machinery parts fewer). The section tables are from the v0.9.8 census of the Rocinante, with the MCRN Tachi's 106 extra furniture parts added to the interior, where they all are. Four pipe pieces at the fore thermal vents carry the cut point type so that they do not joint to the vents; they are counted here as pipe.
 
 Categories are assigned from each part's joint type and name. The rules were rewritten for v0.9.5, so these shares are not comparable with earlier versions of this document.
 
