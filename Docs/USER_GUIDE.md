@@ -1279,6 +1279,12 @@ The only built-in way to guarantee a room starts unpressurised is `ThrusterRoomA
 
 Note: pressurisation logic overrides all probabilities to 0 when loading from a save file (`wasLoadedFromFile = true`).
 
+**A regulator fills only its own room.** An atmosphere regulator pressurises or vents the one room its probe sits in, nothing else. A room with no regulator keeps whatever pressure it spawned with, so a door between it and a room the player has just filled will breach. If you split a space into two rooms (for example an airlock beside a corridor), give each room its own regulator. Set `m_IsAirlock` on the `RoomContainerDefinition` of a room you cycle as an airlock (bridge `setfield`).
+
+**One walled space, one room.** Make each room's boxes cover the whole space behind its doors, floor to ceiling. If part of a walled space falls in a neighbouring room, the two parts can spawn with different pressures and the HUD changes as the player walks across an invisible line. Cut the room out of the bigger room with exclude boxes of the same size (bridge `roomvolume` with `like`).
+
+**Doors and hatches are linked by include boxes only.** The game ignores exclude boxes when it decides which rooms a door or hatch joins. An outside hatch must touch only the room inside it; if a neighbouring room's include box also reaches the hatch, the game treats the hatch as a doorway between the two rooms and opening it vents nothing. Trim or split that include box so it stops short of the hatch.
+
 ---
 
 ### 4.5 Custom Room Data Assets
@@ -1574,7 +1580,7 @@ These exceptions appear in the Unity console during normal editor use and do not
 
 | Command | What it does |
 |---|---|
-| `state`, `hierarchy` | Report the open scene, selection, and object names/positions/bounds |
+| `state`, `hierarchy` | Report the open scene, selection, and object names/positions/bounds; `hierarchy` also gives `c`, the number of components besides the Transform (0 = a bare group object) |
 | `capture` | Render a camera at a given pose to `.claude/bridge/shots/<name>.png` |
 | `catalog` | Render game parts to thumbnails in `.claude/bridge/catalog/` |
 | `group`, `place`, `move`, `delete` | Create a container, place an `AddressableLoader` part by its bounds (`center` + `floorY`), reposition, or remove |
@@ -1593,6 +1599,8 @@ These exceptions appear in the Unity console during normal editor use and do not
 | `disablechild` | `{path, children:[..], enable}` — edits an AddressableLoader's `disabledChildren` list (child paths relative to the loaded prefab), same as the loader inspector's tree |
 | `meshcast` | `{rays:[{o,d}], max, ignore, only, inactive}` — ray vs render-mesh triangles; `inactive:true` also tests disabled objects (e.g. hull tiles switched off for access), `only` restricts by path |
 | `room` | `{parent, name, center, size, roomAsset, airlock}` — adds one world-aligned box room authored like the ship's existing rooms (`[ ] name` ModuleDefinition > `Volumes` RoomContainerDefinition + AddressableSOLoader > `Volume` RoomSubVolumeDefinition). Use it to give each closed cabin its own room, so every door has a room on both sides; delete the object to revert |
+| `roomvolume` | `{room, name, center, size, euler, mode, like}` — adds one more box to an existing room: `mode` 0 include, 1 exclude; `euler` turns it (e.g. 45° along a hull corner); `like` copies the pose and size of another room box (use it to cut a room out of a bigger one with a matching exclude) |
+| `setfield` | `{path, type, prop, value}` — sets one number or on/off field of a component, e.g. a room's `m_IsAirlock` on its `RoomContainerDefinition`; returns the old value |
 | `rescale` | `{path, scale:[sx,sy,sz], euler, center}` — multiplies a bridge-made object's local scale and bakes it into the mesh with Lock In Rescale (used with `clone` to cut a filler section from an existing plate). `clone` resets rotation, so pass the source's world euler. Save before running `clean_orphan_meshes.py` |
 | `bake`, `postervariant`, `signmat`, `placeprefab` | Bake a game part to a local prefab, make a poster prefab or sign material from a texture, place a local prefab |
 | `inspect` | `{path, depth, fake}` — components, mesh and bounds per node; `fake:true` also walks the hidden preview children of addressable parts (`python .claude/inspect_fake.py <path>`; `python .claude/preview_missing.py <path>` lists loaders whose preview is not loaded, which is what makes the Joint Compatibility Check say "No StructurePart MeshFilters found") |

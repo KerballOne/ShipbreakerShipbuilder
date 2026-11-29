@@ -149,6 +149,15 @@ public static class ClaudeBridge
                     }
                     result = done; break;
                 }
+                // { op:"selbounds" } - world bounds (meters) of each selected object and each of its direct children, from
+                // their renderers, wherever they are (any scene or preview)
+                case "selbounds": result = new JArray(Selection.gameObjects.SelectMany(g => new[] { g.transform }.Concat(g.transform.Cast<Transform>())).Select(t =>
+                {
+                    var rs = t.GetComponentsInChildren<Renderer>(true);
+                    var o = new JObject { ["path"] = PathOf(t.gameObject), ["renderers"] = rs.Length, ["scale"] = V(t.lossyScale) };
+                    if (rs.Length > 0) { var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); o["center"] = V(b.center); o["size"] = V(b.size); }
+                    return o;
+                })); break;
                 case "getselection": result = new JArray(Selection.gameObjects.Select(g => new JObject { ["path"] = PathOf(g), ["name"] = g.name,
                     ["hideFlags"] = g.hideFlags.ToString(), ["hasMesh"] = g.GetComponent<MeshFilter>() != null, ["pos"] = V(g.transform.position) })); break;
                 case "jointpads": result = JointPads(cmd); break;
@@ -172,6 +181,9 @@ public static class ClaudeBridge
                 case "stripcomponents": result = StripComponents(cmd); break;
                 case "splitpart": result = SplitPart(cmd); break;
                 case "roomvolume": result = RoomVolume(cmd); break;
+                // { op:"setfield", path, type:"RoomContainerDefinition", prop:"m_IsAirlock", value:1 } sets one int/bool/float
+                // serialized field of a component on the object; returns the old and new value
+                case "setfield":   result = SetField(cmd); break;
                 case "bakeparts": result = BakeParts(cmd); break;
                 case "disablechild": result = DisableChild(cmd); break;
                 case "bake":      result = Bake(cmd); break;
@@ -357,6 +369,7 @@ public static class ClaudeBridge
             ["n"]    = t.childCount,
         };
         if (!t.gameObject.activeInHierarchy) o["inactive"] = true;
+        o["c"] = t.GetComponents<Component>().Length - 1;   // components other than the Transform (0 = bare group object)
         var loader = t.GetComponent<BBI.Unity.Game.AddressableLoader>();
         if (loader != null)
         {
@@ -506,6 +519,27 @@ public static class ClaudeBridge
         File.Exists(LedgerFile) && File.ReadAllLines(LedgerFile).Any(l => l == path || path.StartsWith(l + "/"));
 
     static void Dirty(GameObject go) => UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(go.scene);
+
+    static JToken SetField(JObject cmd)
+    {
+        var t = Find((string)cmd["path"]);
+        if (t == null) throw new Exception("Not found: " + cmd["path"]);
+        var typeName = (string)cmd["type"];
+        var comp = t.GetComponents<Component>().FirstOrDefault(c => c != null && c.GetType().Name == typeName);
+        if (comp == null) throw new Exception("No " + typeName + " on " + cmd["path"]);
+        var so = new SerializedObject(comp); var p = so.FindProperty((string)cmd["prop"]);
+        if (p == null) throw new Exception("No property " + cmd["prop"] + " on " + typeName);
+        string old;
+        switch (p.propertyType)
+        {
+            case SerializedPropertyType.Boolean: old = p.boolValue.ToString(); p.boolValue = (int)cmd["value"] != 0; break;
+            case SerializedPropertyType.Integer: old = p.intValue.ToString(); p.intValue = (int)cmd["value"]; break;
+            case SerializedPropertyType.Float: old = p.floatValue.ToString(); p.floatValue = (float)cmd["value"]; break;
+            default: throw new Exception("Unsupported property type " + p.propertyType);
+        }
+        so.ApplyModifiedPropertiesWithoutUndo(); Dirty(t.gameObject);
+        return new JObject { ["path"] = PathOf(t.gameObject), ["old"] = old, ["new"] = cmd["value"] };
+    }
 
     static string UniqueName(Transform parent, string name)
     {
@@ -1516,7 +1550,7 @@ public static class ClaudeBridge
         return new JObject { ["volumes"] = vols, ["openings"] = opens };
     }
 
-    // { op:"roomvolume", room:"<path of a '[ ] name' room made by op room>", name, center:[..], size:[..] }
+    // { op:"roomvolume", room:"<path of a '[ ] name' room made by op room>", name, center:[..], size:[..], euler:[..], mode:0/1, like:"<sub-volume path>" }
     // Adds another world-aligned Include box to an existing room, so one room can cover an L- or U-shaped space.
     static JToken RoomVolume(JObject cmd)
     {
@@ -1526,7 +1560,8 @@ public static class ClaudeBridge
         if (rcd == null) throw new Exception("No RoomContainerDefinition under " + cmd["room"]);
         var vol = new GameObject(UniqueName(rcd.transform, (string)cmd["name"] ?? "Volume"));
         vol.transform.SetParent(rcd.transform, false);
-        vol.transform.position = ToV(cmd["center"], Vector3.zero); vol.transform.rotation = Quaternion.identity;
+        vol.transform.position = ToV(cmd["center"], Vector3.zero);
+        vol.transform.rotation = cmd["euler"] != null ? Quaternion.Euler(ToV(cmd["euler"], Vector3.zero)) : Quaternion.identity;   // euler:[x,y,z] world rotation, e.g. a 45 deg box along a hull corner
         var size = ToV(cmd["size"], Vector3.one);
         if (cmd["like"] != null)   // like:"<path of a RoomSubVolumeDefinition>" -> same world box (pose + size)
         {
