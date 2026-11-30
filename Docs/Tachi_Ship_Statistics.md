@@ -2,7 +2,7 @@
 
 A custom salvage ship for Hardspace: Shipbreaker, modeled on the MCRN Corvette-class light frigate *Tachi* from *The Expanse*.
 
-Version 0.9.14, 28 November 2026. The Rocinante part count is the one the game logged on a load of this build (5,340). The MCRN Tachi and Gas variant counts are their v0.9.13 figures plus the same 95 parts; neither was loaded on this build. The 95 are: 61 pipes (every Engineering deck pipe now runs to the hull and ends in a cut point, and the cryo ring is continuous with junction boxes), 23 hull panels (the Engineering wall panels, ceiling ring, recess walls and corner pieces were rebuilt as closed pieces), 8 cut points between the four new Engineering hull groups, one poster, and 2 that the parts log does not account for. Mass, loose items and the body counts further down are still the v0.9.13 figures: the rebuilt hull panels are now closed solids, which changes their computed mass, and that has not been recalculated.
+Version 0.9.15, 29 November 2026. The Rocinante part count is the one the game logged on a load of this build (5,352). The MCRN Tachi and Gas variant counts are their v0.9.14 figures plus the same 12 parts; neither was loaded on this build. The 12 are: 4 cut points on the two coolant risers that run from Engineering to the nose, 4 pipe pieces (each cut point replaced part of a straight pipe with a shorter one), 2 atmosphere regulators at the Deck 9 Prep Room door, and 2 that the parts log does not account for. Mass, loose items and the body counts further down are still the v0.9.13 figures: the hull panels rebuilt as closed solids in v0.9.14 change their computed mass, and that has not been recalculated.
 
 ## At a glance
 
@@ -11,12 +11,12 @@ Version 0.9.14, 28 November 2026. The Rocinante part count is the one the game l
 | Length (engine bell to antenna tip) | 133.7 m |
 | Beam (port to starboard, over the gun mounts) | 54.6 m (Gas variant, over the tank racks: 67.2 m) |
 | Height (dorsal to ventral) | 46.3 m (Gas variant: 55.1 m) |
-| Parts counted at load | 5,438 (MCRN Tachi, calculated) · 5,340 (Rocinante, logged) · 5,861 (Gas variant, calculated), all v0.9.14 |
+| Parts counted at load | 5,450 (MCRN Tachi, calculated) · 5,352 (Rocinante, logged) · 5,873 (Gas variant, calculated), all v0.9.15 |
 | As a ghost ship | 60 Protomolecule nodes and 252 growth patches more (see Ghost ship content) |
-| Cut points | 268 (Gas variant: 351) |
+| Cut points | 272 (Gas variant: 355) |
 | Loose items at spawn | 183 (props, pickups and one floating corpse, in one of six places) |
 | Estimated mass | at least 274 t (Gas variant: about 400 t; see Mass) |
-| Download size | 204 MB (zip, all three variants) |
+| Download size | 209 MB (zip, all three variants) |
 | Load time on the test PC | 45 to 138 s |
 
 ---
@@ -49,6 +49,7 @@ Measured on the test PC, from choosing the ship to being able to move:
 | 24 Nov, v0.9.12, Rocinante | 50.7 s | 40.6 s | 10.1 s |
 | 24 Nov, v0.9.12, Rocinante with the tanks | 50.0 s | 39.9 s | 10.1 s |
 | 26 Nov, v0.9.13, Gas variant | 50.9 s | 41.0 s | 9.9 s |
+| 29 Nov, v0.9.15, Rocinante | 47.1 s | 36.7 s | 10.4 s |
 
 The v0.9.5 run had the mod's part-data capture switched on, which adds load time, so it overstates a normal load.
 
@@ -73,12 +74,12 @@ If the game sits on the loading screen for more than ten minutes, treat it as a 
 
 | | |
 |---|---|
-| Live parts at spawn (every piece the game simulates) | 5,440 (v0.9.14, calculated; 5,345 on v0.9.13) |
-| Parts counted by the game's joint pass | 5,438 (v0.9.14, calculated; 5,343 on v0.9.13) |
+| Live parts at spawn (every piece the game simulates) | 5,452 (v0.9.15, calculated; 5,440 on v0.9.14) |
+| Parts counted by the game's joint pass | 5,450 (v0.9.15, calculated; 5,438 on v0.9.14) |
 | Objects in the ship that never become parts | 260 (see below) |
 | Largest mesh | `SM_Bodysuit_Mesh_Helmet` (a stock suit helmet), 14,996 vertices |
 | Part ceiling at that mesh size | 8,950 |
-| Headroom | 3,512 parts |
+| Headroom | 3,500 parts |
 
 **The part ceiling.** While the ship loads, the game multiplies the number of parts by the vertex count of the largest single mesh. If that product passes 134,217,728 the game crashes on load. With the current largest mesh that allows 8,950 parts. Adding parts, or adding one mesh larger than 14,996 vertices, both use up the headroom. The rebuilt point defense housings took the ship's own largest mesh (18,291 vertices) below the stock suit's, and in v0.9.12 the hanging suit's mesh was reduced from 17,136 to 4,813 vertices.
 
@@ -96,16 +97,16 @@ If the game sits on the loading screen for more than ten minutes, treat it as a 
 
 | Category | Parts | Share |
 |---|---|---|
-| Furniture and props | 1,747 | 32.1 % |
-| Decks, walls, stairs and doors | 1,015 | 18.7 % |
-| Pipes and cables | 863 | 15.9 % |
-| Machinery, power and weapons | 848 | 15.6 % |
-| Cut points | 268 | 4.9 % |
+| Furniture and props | 1,747 | 32.0 % |
+| Decks, walls, stairs and doors | 1,015 | 18.6 % |
+| Pipes and cables | 867 | 15.9 % |
+| Machinery, power and weapons | 852 | 15.6 % |
+| Cut points | 272 | 5.0 % |
 | Lights | 258 | 4.7 % |
-| Hull panels | 237 | 4.4 % |
-| Structural frame | 204 | 3.8 % |
+| Hull panels | 237 | 4.3 % |
+| Structural frame | 204 | 3.7 % |
 
-For v0.9.14 the table is the v0.9.13 table plus the parts log: pipes and cables +63 (61 logged and the 2 unattributed parts), hull panels +23, cut points +8, furniture and props +1. The pipe cut points on the Engineering deck were rebuilt in this version and were not recounted. The category table is from the v0.9.10 census of the MCRN Tachi. Against v0.9.9 the rebuilt point defense housings add 91 machinery parts, and the regrouped fore hull adds 4 cut points. In v0.9.11 the rebuilt cryo ring has 12 straight pipes fewer and 2 cut points more. In v0.9.12 the posters and the 16 reaction mass tanks add 22 furniture parts, the generator status lights 12 lights, the ceiling slot covers 5 hull panels, and the new injector nozzles count 8 pipe parts fewer. The six point defense mounts were also merged into their trusses and gun bodies (6 machinery parts fewer). The section tables are from the v0.9.8 census of the Rocinante, with the MCRN Tachi's 106 extra furniture parts added to the interior, where they all are. Four pipe pieces at the fore thermal vents carry the cut point type so that they do not joint to the vents; they are counted here as pipe.
+For v0.9.15 the table is the v0.9.14 table plus the parts log: machinery, power and weapons +4 (2 atmosphere regulators and the 2 unattributed parts), pipes and cables +4, cut points +4. For v0.9.14 it was the v0.9.13 table plus the parts log: pipes and cables +63 (61 logged and the 2 unattributed parts), hull panels +23, cut points +8, furniture and props +1. The pipe cut points on the Engineering deck were rebuilt in this version and were not recounted. The category table is from the v0.9.10 census of the MCRN Tachi. Against v0.9.9 the rebuilt point defense housings add 91 machinery parts, and the regrouped fore hull adds 4 cut points. In v0.9.11 the rebuilt cryo ring has 12 straight pipes fewer and 2 cut points more. In v0.9.12 the posters and the 16 reaction mass tanks add 22 furniture parts, the generator status lights 12 lights, the ceiling slot covers 5 hull panels, and the new injector nozzles count 8 pipe parts fewer. The six point defense mounts were also merged into their trusses and gun bodies (6 machinery parts fewer). The section tables are from the v0.9.8 census of the Rocinante, with the MCRN Tachi's 106 extra furniture parts added to the interior, where they all are. Four pipe pieces at the fore thermal vents carry the cut point type so that they do not joint to the vents; they are counted here as pipe.
 
 Categories are assigned from each part's joint type and name. The rules were rewritten for v0.9.5, so these shares are not comparable with earlier versions of this document.
 
@@ -124,7 +125,7 @@ The floating corpse and its suit (14 parts) spawn in one of six places. In this 
 
 ### Loose parts
 
-At spawn the main structure is one body of 5,257 parts (v0.9.14, calculated: every part added since the census is jointed to the ship, and the v0.9.14 census of the Rocinante flagged no hull part, pipe or cut point). Two fittings are loose in this build: a railing and a thruster terminal.
+At spawn the main structure is one body of 5,269 parts (v0.9.15, calculated: every part added since the census is jointed to the ship, and the v0.9.14 census of the Rocinante flagged no hull part, pipe or cut point). Two fittings are loose in this build: a railing and a thruster terminal.
 
 | | |
 |---|---|
@@ -220,12 +221,12 @@ The ship comes in three versions, each listed as its own ship in Free Play and o
 |---|---|---|---|
 | What differs | | Colors as an independent warship, keel railgun with its ammo crate and 2 generators on the breech, Belter posters, less furniture | Colors, 24 external tanks on trusses, point defense cannons removed, own bay pose, Belter posters, less furniture |
 | How it is picked | Own ship entry | Own ship entry | Own ship entry |
-| Live parts at spawn | 5,440 (v0.9.14, see Parts) | 5,342 | 5,863 (5,923 as a ghost ship) |
-| Parts counted by the joint pass | 5,438 (calculated) | 5,340 as a normal ship (logged), 5,400 as a ghost ship | 5,861 as a normal ship, 5,921 as a ghost ship (calculated) |
-| Headroom under the part ceiling | 3,512 | 3,610 (3,550 as a ghost ship) | 3,089 (3,029 as a ghost ship) |
-| Main structure | 5,257 | 5,164 | 5,733 as a ghost ship |
+| Live parts at spawn | 5,452 (v0.9.15, see Parts) | 5,354 | 5,875 (5,935 as a ghost ship) |
+| Parts counted by the joint pass | 5,450 (calculated) | 5,352 as a normal ship (logged), 5,412 as a ghost ship | 5,873 as a normal ship, 5,933 as a ghost ship (calculated) |
+| Headroom under the part ceiling | 3,500 | 3,598 (3,538 as a ghost ship) | 3,077 (3,017 as a ghost ship) |
+| Main structure | 5,269 | 5,176 | 5,745 as a ghost ship |
 | Loose parts | 183 in 159 bodies | about 180 in 156 bodies | 190 in 160 bodies, as a ghost ship |
-| Cut points | 268 | 268 | 351 |
+| Cut points | 272 | 272 | 355 |
 | Size (length x beam x height) | 133.7 x 54.6 x 46.3 m | same | 133.7 x 67.2 x 55.1 m |
 | Estimated mass | at least 274 t | same | about 400 t (see Mass) |
 | Wall posters at 30 spots | MCRN | Belter | Belter |
@@ -295,7 +296,7 @@ The game works out a part's mass from its material density and the volume of its
 
 | | |
 |---|---|
-| Cut points | 268 |
+| Cut points | 272 |
 | Forced joint groups (MJC) | 94 (counted on an earlier build) |
 | Reactor mount | 4 slanted beams, each tied to a reactor panel and the cryo room floor by a cut point |
 | Forward hull groups | 9, tied by 15 internal cut points; the largest ventral panel is a group of its own |
@@ -405,6 +406,7 @@ The lore gives performance figures for the Epstein drive in general, not for thi
 | Dimensions, per-section sizes | Part bounds in the Unity editor |
 | Volume | Calculated from part bounds, as described above |
 | Mass | Calculated with the game's own formula from mesh volume and material density, plus game-reported masses for stock parts |
+| v0.9.15 figures | The v0.9.14 figures plus 12 parts on every variant (see the note at the top). Rocinante checked on a load of 29 November: 5,352 counted, 2 more than the parts log accounts for. The main structure and headroom rows are calculated from those counts |
 | v0.9.14 figures | The v0.9.13 figures plus 95 parts on every variant (see the note at the top). Rocinante checked on a load of 28 November: 5,340 counted. The main structure and headroom rows are calculated from those counts |
 | v0.9.13 figures | The v0.9.12 figures changed by the parts log: 26 parts from the invisible-wall splits (8 point defense legs, 2 Engineering roofs, 16 heat exchanger rod banks) less 2 fuel pipe pieces; the Gas variant hides the 8 legs. Gas variant checked on a load of 26 November: 5,766 counted, 6 more than calculated |
 | v0.9.12 figures, 25 November | The 24 November figures less the 6 point defense mounts (merged into trusses and gun bodies); Rocinante checked on a load of 25 November: 5,221 counted, as calculated. Largest mesh and part ceiling from the same load's log |
