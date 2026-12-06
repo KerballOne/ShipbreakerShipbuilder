@@ -111,10 +111,20 @@ public class LoadGameAssets
     static int lastNumRoot;
     static void OnHierarchyChanged()
     {
+        // While the view is updating, root changes are its own temporary "_temp" objects.
+        // Restarting here destroyed the part being cached, so caching never finished.
+        if (AddressableRendering.IsUpdating) return;
+
         if(lastNumRoot != UnityEngine.SceneManagement.SceneManager.GetActiveScene().rootCount)
         {
             ViewRefresh();
         }
+    }
+
+    // Called when a view update finishes: refresh if the user added or removed a root object meanwhile.
+    public static void CheckRootCountAfterUpdate()
+    {
+        EditorApplication.delayCall += OnHierarchyChanged;
     }
 
     static void UnloadAssets()

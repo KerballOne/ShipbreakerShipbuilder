@@ -24,6 +24,14 @@ public class AddressableRendering : MonoBehaviour
 
     static Dictionary<string, Mesh> meshCache = new Dictionary<string, Mesh>();
 
+    // EditorCache assets made while a part is being copied. They stay in memory until
+    // FlushPendingCacheAssets writes them in one batch, instead of one asset import (and one
+    // AssetDatabase.Refresh per material) each. Keys are asset paths.
+    static Dictionary<string, Mesh> pendingMeshes = new Dictionary<string, Mesh>();
+    static Dictionary<string, Material> pendingMaterials = new Dictionary<string, Material>();
+    static Dictionary<Material, Dictionary<string, string>> pendingMaterialTextures = new Dictionary<Material, Dictionary<string, string>>();
+    static HashSet<string> pendingPngs = new HashSet<string>();
+
     public class JointGizmoData
     {
         public enum JointType { Root, Standard, CutPoint }
@@ -72,6 +80,61 @@ public class AddressableRendering : MonoBehaviour
 
     public static void ForceResetUpdateFlag() => isUpdating = false;
 
+    // True while UpdateViewList is running. Caching a part adds a temporary "_temp" root to the
+    // scene; LoadGameAssets.OnHierarchyChanged uses this to ignore those changes instead of
+    // restarting the update (which destroyed the part being cached and looped forever).
+    public static bool IsUpdating => isUpdating;
+
+    // Addressables completes its loads from ResourceManager.Update, called by a hidden
+    // MonoBehaviour's Update. In edit mode that only runs when the editor repaints or gets input
+    // (QueuePlayerLoopUpdate did not help), so an update stalled until the mouse moved.
+    // EditorApplication.update keeps ticking while the editor is idle or unfocused, so drive
+    // ResourceManager.Update from it directly while an update runs.
+    static System.Reflection.MethodInfo resourceManagerUpdate;
+    static bool resourceManagerUpdateFailed;
+    static double lastPumpTime;
+
+    static void PumpPlayerLoop()
+    {
+        if (!isUpdating)
+        {
+            EditorApplication.update -= PumpPlayerLoop;
+            return;
+        }
+
+        if (resourceManagerUpdateFailed) return;
+        try
+        {
+            if (resourceManagerUpdate == null)
+            {
+                resourceManagerUpdate = typeof(UnityEngine.ResourceManagement.ResourceManager).GetMethod(
+                    "Update",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+                    null, new[] { typeof(float) }, null);
+                if (resourceManagerUpdate == null)
+                {
+                    resourceManagerUpdateFailed = true;
+                    Debug.LogWarning("[AddressableRendering] ResourceManager.Update(float) not found; move the mouse over the Scene view to keep the view update going");
+                    return;
+                }
+            }
+
+            double now = EditorApplication.timeSinceStartup;
+            float delta = lastPumpTime > 0 ? (float)(now - lastPumpTime) : 0f;
+            lastPumpTime = now;
+            resourceManagerUpdate.Invoke(Addressables.ResourceManager, new object[] { delta });
+        }
+        catch (System.Exception ex)
+        {
+            resourceManagerUpdateFailed = true;
+            Debug.LogWarning($"[AddressableRendering] Could not drive Addressables updates ({ex.GetBaseException().Message}); move the mouse over the Scene view to keep the view update going");
+        }
+    }
+
+    // Identifies the newest UpdateViewList call, so an older call that was superseded does not
+    // clear the flag while the newer one is still running.
+    static int updateRun = 0;
+
     static GameObject[] GetActiveRootObjects()
     {
         var stage = PrefabStageUtility.GetCurrentPrefabStage();
@@ -90,9 +153,13 @@ public class AddressableRendering : MonoBehaviour
     public async static void UpdateViewList()
     {
         if (isUpdating) return;
-        isUpdating = true;
 
+        // ClearView resets isUpdating, so it must run before the flag is set.
         ClearView();
+        isUpdating = true;
+        int thisRun = ++updateRun;
+        EditorApplication.update -= PumpPlayerLoop;
+        EditorApplication.update += PumpPlayerLoop;
 
         try
         {
@@ -171,7 +238,12 @@ public class AddressableRendering : MonoBehaviour
         }
         finally
         {
-            isUpdating = false;
+            if (thisRun == updateRun)
+            {
+                isUpdating = false;
+                // Root changes were ignored while updating; check once more for any made by the user.
+                LoadGameAssets.CheckRootCountAfterUpdate();
+            }
         }
     }
 
@@ -501,6 +573,9 @@ public class AddressableRendering : MonoBehaviour
             var tempWrapper = new GameObject("_temp");
             await CloneMeshTree(address, obj.transform, tempWrapper.transform, cachePath, true);
 
+            // Write this part's new meshes, materials and textures before the prefab that uses them.
+            FlushPendingCacheAssets();
+
             if (tempWrapper.transform.childCount > 0)
             {
                 var prefabRoot = tempWrapper.transform.GetChild(0).gameObject;
@@ -561,21 +636,21 @@ public class AddressableRendering : MonoBehaviour
             }
             dataArray.Dispose();
 
-            if(!System.IO.File.Exists($"{Application.dataPath}/EditorCache/{meshHashText}.asset"))
+            var meshAssetPath = $"{meshPath}{meshHashText}.asset";
+            if (!meshCache.TryGetValue(meshHashText, out var cachedMesh) || cachedMesh == null)
             {
-                AssetDatabase.CreateAsset(Instantiate(meshFilter.sharedMesh), $"{meshPath}{meshHashText}.asset");
+                cachedMesh = System.IO.File.Exists($"{Application.dataPath}/EditorCache/{meshHashText}.asset")
+                    ? AssetDatabase.LoadAssetAtPath<Mesh>(meshAssetPath)
+                    : null;
+                if (cachedMesh == null)
+                {
+                    // New mesh: written with the rest of this part in FlushPendingCacheAssets.
+                    cachedMesh = Instantiate(meshFilter.sharedMesh);
+                    pendingMeshes[meshAssetPath] = cachedMesh;
+                }
+                meshCache[meshHashText] = cachedMesh;
             }
-
-            if(meshCache.ContainsKey(meshHashText))
-            {
-                newPrefabChild.AddComponent<MeshFilter>().sharedMesh = meshCache[meshHashText];
-            }
-            else
-            {
-                var newMesh = AssetDatabase.LoadAssetAtPath<Mesh>($"{meshPath}{meshHashText}.asset");
-                newPrefabChild.AddComponent<MeshFilter>().sharedMesh = newMesh;
-                meshCache.Add(meshHashText, newMesh);
-            }
+            newPrefabChild.AddComponent<MeshFilter>().sharedMesh = cachedMesh;
 
             MeshRenderer newRenderer = newPrefabChild.AddComponent<MeshRenderer>();
             newRenderer.sharedMaterials = meshRenderer.sharedMaterials.Select((mat, matIndex) => CloneMaterial(mat)).ToArray();
@@ -660,10 +735,16 @@ public class AddressableRendering : MonoBehaviour
     static Material CloneMaterial(Material material)
     {
         var matPath = $"EditorCache/{material.ComputeCRC()}.mat";
+        var matAssetPath = $"Assets/{matPath}";
+
+        // Already made for an earlier node or part and not yet written to disk.
+        if (pendingMaterials.TryGetValue(matAssetPath, out var pendingMaterial) && pendingMaterial != null)
+            return pendingMaterial;
 
         if (!System.IO.File.Exists($"{Application.dataPath}/{matPath}"))
         {
-            Dictionary<string, Texture2D> textureCache = new Dictionary<string, Texture2D>();
+            // Texture property -> PNG asset path. The textures are assigned in FlushPendingCacheAssets,
+            // once all new PNGs have been imported together.
             Dictionary<string, string> validTextures = new Dictionary<string, string>();
 
             foreach (var textureName in material.GetTexturePropertyNames())
@@ -674,22 +755,17 @@ public class AddressableRendering : MonoBehaviour
                     if (orgTexture != null)
                     {
                         Texture2D newTexture = DuplicateTexture(orgTexture);
-                        if (!System.IO.File.Exists($"{Application.dataPath}/EditorCache/{newTexture.imageContentsHash.ToString()}.png"))
-                            System.IO.File.WriteAllBytes($"{Application.dataPath}/EditorCache/{newTexture.imageContentsHash.ToString()}.png", newTexture.EncodeToPNG());
+                        var pngName = newTexture.imageContentsHash.ToString();
+                        var pngAssetPath = $"Assets/EditorCache/{pngName}.png";
+                        if (!System.IO.File.Exists($"{Application.dataPath}/EditorCache/{pngName}.png"))
+                            System.IO.File.WriteAllBytes($"{Application.dataPath}/EditorCache/{pngName}.png", newTexture.EncodeToPNG());
+                        DestroyImmediate(newTexture);
 
-                        validTextures.Add(textureName, newTexture.imageContentsHash.ToString());
+                        if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(pngAssetPath)))
+                            pendingPngs.Add(pngAssetPath);
+
+                        validTextures[textureName] = pngAssetPath;
                     }
-                }
-            }
-
-            AssetDatabase.Refresh();
-
-            foreach (var textureName in validTextures)
-            {
-                if (!textureCache.ContainsKey(textureName.Key))
-                {
-                    textureCache.Add(textureName.Key, AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/EditorCache/{textureName.Value}.png"));
-                    EditorUtility.SetDirty(textureCache[textureName.Key]);
                 }
             }
 
@@ -706,18 +782,78 @@ public class AddressableRendering : MonoBehaviour
                     break;
             }
 
-            foreach (var textureName in validTextures)
-            {
-                tempMaterial.SetTexture(textureName.Key, textureCache[textureName.Key]);
-            }
-
             tempMaterial.enableInstancing = true;
-            AssetDatabase.CreateAsset(tempMaterial, $"Assets/{matPath}");
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
+
+            // Written with the rest of this part in FlushPendingCacheAssets.
+            pendingMaterials[matAssetPath] = tempMaterial;
+            pendingMaterialTextures[tempMaterial] = validTextures;
+            return tempMaterial;
         }
 
-        return AssetDatabase.LoadAssetAtPath<Material>($"Assets/{matPath}");
+        return AssetDatabase.LoadAssetAtPath<Material>(matAssetPath);
+    }
+
+    // Writes the EditorCache meshes, materials and textures made since the last flush: new PNGs
+    // are imported in one batch, then materials get their textures, then all meshes and materials
+    // are created in one batch. Must run before a prefab that uses them is saved.
+    static void FlushPendingCacheAssets()
+    {
+        if (pendingPngs.Count > 0)
+        {
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var png in pendingPngs)
+                    AssetDatabase.ImportAsset(png);
+            }
+            finally
+            {
+                AssetDatabase.StopAssetEditing();
+            }
+            pendingPngs.Clear();
+        }
+
+        if (pendingMeshes.Count == 0 && pendingMaterials.Count == 0)
+            return;
+
+        foreach (var entry in pendingMaterialTextures)
+        {
+            if (entry.Key == null) continue;
+            foreach (var texture in entry.Value)
+            {
+                var loaded = AssetDatabase.LoadAssetAtPath<Texture2D>(texture.Value);
+                if (loaded == null)
+                    Debug.LogWarning($"[AddressableRendering] Cached texture {texture.Value} did not import");
+                entry.Key.SetTexture(texture.Key, loaded);
+            }
+        }
+
+        AssetDatabase.StartAssetEditing();
+        try
+        {
+            foreach (var mesh in pendingMeshes)
+                if (mesh.Value != null && !AssetDatabase.Contains(mesh.Value) && !System.IO.File.Exists(mesh.Key))
+                    AssetDatabase.CreateAsset(mesh.Value, mesh.Key);
+
+            foreach (var material in pendingMaterials)
+                if (material.Value != null && !AssetDatabase.Contains(material.Value) && !System.IO.File.Exists(material.Key))
+                    AssetDatabase.CreateAsset(material.Value, material.Key);
+        }
+        finally
+        {
+            AssetDatabase.StopAssetEditing();
+        }
+
+        foreach (var mesh in pendingMeshes)
+            if (mesh.Value != null && !AssetDatabase.Contains(mesh.Value))
+                Debug.LogWarning($"[AddressableRendering] Cached mesh {mesh.Key} was not saved; the part's prefab will be missing it");
+        foreach (var material in pendingMaterials)
+            if (material.Value != null && !AssetDatabase.Contains(material.Value))
+                Debug.LogWarning($"[AddressableRendering] Cached material {material.Key} was not saved; the part's prefab will be missing it");
+
+        pendingMeshes.Clear();
+        pendingMaterials.Clear();
+        pendingMaterialTextures.Clear();
     }
 
     public class RenderableMapping
