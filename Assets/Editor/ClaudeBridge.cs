@@ -233,6 +233,8 @@ public static class ClaudeBridge
                 case "setoi":     result = SetOi(cmd); break;
                 case "meshcast":  result = MeshCast(cmd); break;
                 case "jointemul": result = JointEmul(cmd); break;
+                case "partassets": result = PartAssets(cmd); break;
+                case "loaderassets": result = LoaderAssets(cmd); break;
                 case "convexaudit": result = ConvexAudit(cmd); break;
                 case "signmat":   result = SignMat(cmd); break;
                 case "placeprefab": result = PlacePrefab(cmd); break;
@@ -543,6 +545,7 @@ public static class ClaudeBridge
             case SerializedPropertyType.Boolean: old = p.boolValue.ToString(); p.boolValue = (int)cmd["value"] != 0; break;
             case SerializedPropertyType.Integer: old = p.intValue.ToString(); p.intValue = (int)cmd["value"]; break;
             case SerializedPropertyType.Float: old = p.floatValue.ToString(); p.floatValue = (float)cmd["value"]; break;
+            case SerializedPropertyType.String: old = p.stringValue; p.stringValue = (string)cmd["value"]; break;   // e.g. an AddressableLoader's assetGUID
             case SerializedPropertyType.ObjectReference:
             {
                 // value = asset path (e.g. a material for prop "m_Materials.Array.data[0]" on a MeshRenderer)
@@ -3282,6 +3285,101 @@ public static class ClaudeBridge
         return b;
     }
 
+    // { op:"partassets", under:"Tachi", out:"C:/.../parts.json" }
+    // Every active baked (scene) StructurePart under `under` with the addresses its StructurePart and blueprint load:
+    // from an AddressableComponentLoader above it (entries for its own components) or an AddressableSOLoader on it.
+    // Stock parts inside AddressableLoaders are not listed (their assets are the game's). Rows: path, sp, bp.
+    static JToken PartAssets(JObject cmd)
+    {
+        var root = Find((string)cmd["under"] ?? "Tachi");
+        if (root == null) throw new Exception("Not found: " + cmd["under"]);
+        var rows = new JArray();
+        foreach (var sp in root.GetComponentsInChildren<BBI.Unity.Game.StructurePart>(false))
+        {
+            var t = sp.transform;
+            if (IsUnderPreview(t) || t.GetComponentInParent<FakePrefabDisplay>() != null) continue;
+            var bp = t.GetComponent<BBI.Unity.Game.EntityBlueprintComponent>();
+            string spAddr = null, bpAddr = null;
+            for (var c = t; c != null && (spAddr == null || bpAddr == null); c = c.parent)
+            {
+                var acl = c.GetComponent<BBI.Unity.Game.AddressableComponentLoader>();
+                if (acl == null) continue;
+                foreach (var cv in acl.componentValues)
+                {
+                    if (cv == null || cv.component == null) continue;
+                    if (spAddr == null && cv.component == sp && cv.field == "m_StructurePartAsset") spAddr = cv.address;
+                    if (bpAddr == null && bp != null && cv.component == bp && cv.field == "m_BlueprintAsset") bpAddr = cv.address;
+                }
+            }
+            var so = t.GetComponent<BBI.Unity.Game.AddressableSOLoader>();
+            if (so != null)
+                for (int i = 0; i < so.field.Count && i < so.refs.Count; i++)
+                {
+                    if (spAddr == null && so.field[i] == "m_StructurePartAsset") spAddr = so.refs[i];
+                    if (bpAddr == null && so.field[i] == "m_BlueprintAsset") bpAddr = so.refs[i];
+                }
+            var mr = t.GetComponent<MeshRenderer>();
+            rows.Add(new JObject { ["path"] = PathOf(t.gameObject), ["sp"] = spAddr, ["bp"] = bpAddr,
+                ["mats"] = mr != null ? new JArray(mr.sharedMaterials.Select(m => m != null ? m.name : "null")) : null });
+        }
+        var res = new JObject { ["count"] = rows.Count, ["parts"] = rows };
+        if (cmd["out"] != null) { File.WriteAllText((string)cmd["out"], res.ToString()); return new JObject { ["count"] = rows.Count, ["out"] = (string)cmd["out"] }; }
+        return res;
+    }
+
+    // { op:"loaderassets", under:"Tachi", out:"C:/.../loaders.json" }
+    // Every active AddressableLoader under `under` (stock game parts) with, per StructurePart in the loaded prefab
+    // (after childPath and disabledChildren), its mesh, StructurePartAsset and blueprint names. A StructureGroup above
+    // the loader in the ship (its SP set by address through an AddressableComponentLoader) is reported as groupSp,
+    // since in game it replaces the parts' own SP. Prefabs are loaded once per address. Rows: path, guid, prefab, groupSp, parts.
+    static JToken LoaderAssets(JObject cmd)
+    {
+        var root = Find((string)cmd["under"] ?? "Tachi");
+        if (root == null) throw new Exception("Not found: " + cmd["under"]);
+        var cache = new Dictionary<string, (string name, JArray parts)>();
+        var rows = new JArray(); int failed = 0;
+        foreach (var loader in root.GetComponentsInChildren<BBI.Unity.Game.AddressableLoader>(false))
+        {
+            if (!loader.enabled || string.IsNullOrEmpty(loader.assetGUID) || IsUnderPreview(loader.transform.parent ?? loader.transform)) continue;
+            var dis = loader.disabledChildren ?? new List<string>();
+            var key = loader.assetGUID + "|" + (loader.childPath ?? "") + "|" + string.Join(",", dis.OrderBy(x => x));
+            if (!cache.TryGetValue(key, out var rec))
+            {
+                GameObject src = null;
+                for (int attempt = 0; attempt < 4 && src == null; attempt++)
+                    src = AddressableBaker.LoadAddressableAsync(loader.assetGUID, loader.childPath ?? "").Result;
+                var parts = new JArray();
+                if (src == null) failed++;
+                else
+                    foreach (var p in src.GetComponentsInChildren<BBI.Unity.Game.StructurePart>(true))
+                    {
+                        if (!p.enabled || !ActiveInPrefab(p.transform, src.transform)) continue;
+                        var rel = RelPath(p.transform, src.transform);
+                        if (dis.Any(d => rel == d || rel.StartsWith(d + "/"))) continue;
+                        var spa = new SerializedObject(p).FindProperty("m_StructurePartAsset")?.objectReferenceValue;
+                        var ebc = p.GetComponent<BBI.Unity.Game.EntityBlueprintComponent>();
+                        var bpa = ebc != null ? new SerializedObject(ebc).FindProperty("m_BlueprintAsset")?.objectReferenceValue : null;
+                        var mf = p.GetComponent<MeshFilter>();
+                        parts.Add(new JObject { ["rel"] = rel, ["mesh"] = mf != null && mf.sharedMesh != null ? mf.sharedMesh.name : null,
+                            ["sp"] = spa != null ? spa.name : null, ["bp"] = bpa != null ? bpa.name : null });
+                    }
+                rec = (src != null ? src.name : null, parts); cache[key] = rec;
+            }
+            string groupSp = null;
+            for (var t = loader.transform.parent; t != null && groupSp == null; t = t.parent)
+            {
+                var g = t.GetComponent<BBI.Unity.Game.StructureGroup>(); if (g == null) continue;
+                var gacl = t.GetComponent<BBI.Unity.Game.AddressableComponentLoader>();
+                if (gacl != null) foreach (var cv in gacl.componentValues) if (cv.component == g && cv.field == "m_StructurePartAsset") groupSp = cv.address;
+                break;
+            }
+            rows.Add(new JObject { ["path"] = PathOf(loader.gameObject), ["guid"] = loader.assetGUID, ["prefab"] = rec.name, ["groupSp"] = groupSp, ["parts"] = rec.parts });
+        }
+        var res = new JObject { ["loaders"] = rows.Count, ["prefabsLoaded"] = cache.Count, ["failed"] = failed };
+        if (cmd["out"] != null) { File.WriteAllText((string)cmd["out"], new JObject { ["rows"] = rows }.ToString()); return res; }
+        res["rows"] = rows; return res;
+    }
+
     // { op:"jointemul", paths:[...], under:"Tachi", near:0.06, runtime:false, budget:2000000, out:"C:/.../before.json" }
     // Emulates the game's joint search between every part at `paths` (a path may be a group: all StructureParts
     // below it) and every active StructurePart under `under` whose bounds come within `near` m. It runs the Joint
@@ -3624,7 +3722,7 @@ public static class ClaudeBridge
     }
 
     // { op:"addgroup", prefab:"Assets/.../Tachi.prefab", paths:["Interior Vessel/Crawlspace/Fuel/PRF_OmniPipe_Straight (4)"],
-    //   sp:"<StructurePartAsset address>", bp:"<EntityBlueprintAsset address>", prefix:"SG ", dry:true }
+    //   sp:"<StructurePartAsset address>", bp:"<EntityBlueprintAsset address>", oi:"<ObjectInfoAsset address, optional>", prefix:"SG ", dry:true }
     // For each path (an addressable loader inside the prefab): makes a wrapper object at the loader's place in the
     // hierarchy (same parent and sibling index, identity local pose), moves the loader under it (world pose kept) and
     // gives the wrapper StructureGroup + EntityBlueprintComponent + AddressableComponentLoader (group's
@@ -3669,6 +3767,11 @@ public static class ClaudeBridge
                 var acl = wrap.AddComponent<BBI.Unity.Game.AddressableComponentLoader>();
                 acl.componentValues.Add(new BBI.Unity.Game.AddressableComponentValue { component = g, field = "m_StructurePartAsset", address = sp });
                 acl.componentValues.Add(new BBI.Unity.Game.AddressableComponentValue { component = ebc, field = "m_BlueprintAsset", address = bp });
+                // oi: ObjectInfoAsset address for the group's m_ObjectInfoAssetOverride. A part in a group shows the
+                // group's ObjectInfoAsset (override first, else the group SP's info), so this keeps the parts' own
+                // scanner name when the group SP is borrowed from another kind of part (e.g. yankable cables).
+                if (!string.IsNullOrEmpty((string)cmd["oi"]))
+                    acl.componentValues.Add(new BBI.Unity.Game.AddressableComponentValue { component = g, field = "m_ObjectInfoAssetOverride", address = (string)cmd["oi"] });
                 float moved = (t.localToWorldMatrix.GetColumn(3) - w0.GetColumn(3)).magnitude;
                 done.Add(new JObject { ["path"] = p, ["wrapper"] = wrap.name, ["moved"] = Math.Round(moved, 6) });
             }

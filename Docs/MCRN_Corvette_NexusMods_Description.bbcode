@@ -1,6 +1,6 @@
 [center][size=6][b]MCRN Corvette[/b][/size]
 [size=4]The Tachi / Rocinante: A Corvette-class light frigate from [i]The Expanse[/i][/size]
-[size=3]A legitimate salvage for Hardspace: Shipbreaker · v0.9.15[/size][/center]
+[size=3]A legitimate salvage for Hardspace: Shipbreaker · v1.0.0[/size][/center]
 
 [line]
 
@@ -49,11 +49,11 @@ The MCRN Tachi and the Rocinante are the same ship in different colors and share
 [*][b]Length:[/b] 133.7 m
 [*][b]Beam:[/b] 54.6 m (Gas Hauler: 67.2 m)
 [*][b]Height:[/b] 46.3 m (Gas Hauler: 55.1 m)
-[*][b]Parts:[/b] 5,452, Rocinante 5,354 (Gas Hauler: 5,875); and more as a ghost ship
+[*][b]Parts:[/b] 5,459, Rocinante 5,361 (Gas Hauler: 5,882); and more as a ghost ship
 [*][b]Cut points:[/b] 272 (Gas Hauler: 355)
 [*][b]Estimated mass:[/b] at least 274 t (Gas Hauler: about 400 t)
 [*][b]Gas tanks:[/b] large about 7.5 t each, small about 5.5 t each
-[*][b]Download:[/b] 209 MB for all three ships
+[*][b]Download:[/b] 205 MB for all three ships
 [/list]
 
 [center][img]https://raw.githubusercontent.com/KerballOne/ShipbreakerShipbuilder/master/Docs/Tachi_Parts_By_Category_Dark.png[/img][/center]
@@ -66,7 +66,8 @@ Full statistics, with more charts: [url=https://github.com/KerballOne/Shipbreake
 [list]
 [*]Hardspace: Shipbreaker
 [*][url=https://github.com/BepInEx/BepInEx/releases]BepInEx 5 (x64)[/url]
-[*][b]ModdedShipLoader, our fork (v1.2.2-kb1):[/b] download [b]ModdedShipLoader.zip[/b] from this mod's Files tab, or from [url=https://github.com/KerballOne/Hardspace-Shipbreaker-PieMods/releases/tag/msl-v1.2.2-kb1]GitHub[/url]. These ships need it: with the original [url=https://github.com/piepieonline/Hardspace-Shipbreaker-PieMods/releases]ModdedShipLoader from PieMods[/url] the game runs out of memory while loading them on most PCs, and continuing a custom ship in Career after restarting the game breaks the ship.
+[*][b]ModdedShipLoader, our fork (v1.2.2-kb1):[/b] download [b]ModdedShipLoader.zip[/b] from this mod's Files tab, or from [url=https://github.com/KerballOne/Hardspace-Shipbreaker-PieMods/releases/tag/msl-v1.2.2-kb1]GitHub[/url].
+[b][color=red][u]Use ModdedShipLoader v1.2.2-kb1, not the original, especially if you want to resume a save. With the original ModdedShipLoader, a custom ship continued from a save after restarting the game is broken: its parts lose their scanner info and highlight and cannot be grappled or cut.[/u][/color][/b] The original [url=https://github.com/piepieonline/Hardspace-Shipbreaker-PieMods/releases]ModdedShipLoader from PieMods[/url] also runs out of memory while loading these ships on most PCs.
 [/list]
 
 [size=5][b]Recommended mods[/b][/size]
@@ -81,7 +82,7 @@ Full statistics, with more charts: [url=https://github.com/KerballOne/Shipbreake
 [size=5][b]Installation[/b][/size]
 [list=1]
 [*]Install BepInEx (link under Requirements).
-[*]Download [b]ModdedShipLoader.zip[/b] from the Files tab and unzip it into the [b]Hardspace Shipbreaker[/b] game folder, the one that contains [b]BepInEx[/b]. It replaces any ModdedShipLoader already there.
+[*]Download [b]ModdedShipLoader.zip[/b] from the Files tab and unzip it into the [b]Hardspace Shipbreaker[/b] game folder, the one that contains [b]BepInEx[/b]. It replaces any ModdedShipLoader already there. [b][color=red][u]Do not skip this step if you play from saves.[/u][/color][/b]
 [*]Download the Tachi from the Files tab and unzip it.
 [*]Copy the [b]Tachi.KerballOne[/b] folder into:
 [code]Hardspace Shipbreaker\BepInEx\plugins\ModdedShipLoader\Ships\[/code]
@@ -95,13 +96,12 @@ These are large ships, several times the size of most modded ships. The figures 
 [list]
 [*][b]Load time:[/b] 45 seconds to about 2.5 minutes on a fast PC (8-core CPU, NVMe SSD). Expect longer on a hard disk or an older CPU.
 [*][b]Memory:[/b] 32 GB of RAM is recommended. 16 GB works with our fork of ModdedShipLoader (under Requirements): with it the game uses about 8.5 GB with a ship loaded. It has not been tested on 8 GB and may fail to load.
-[*]If the game closes during the loading screen, check that you have our fork of ModdedShipLoader (under Requirements), not the original.
+[*]If the game closes during the loading screen, or a ship continued from a save cannot be grappled or cut, check that you have our fork of ModdedShipLoader (under Requirements), not the original.
 [*]If the loading screen lasts more than ten minutes, the load has failed. Restart the game and try again.
 [/list]
 
 [size=5][b]Known limits[/b][/size]
 [list]
-[*]The ship is not at 1.0 yet. Expect rough edges, and please report what you find.
 [*]Load times vary a lot between runs on the same machine.
 [/list]
 Questions, bugs, or feedback? Join the Shipbreaker Discord: [url=https://discord.gg/shipbreakergame]discord.gg/shipbreakergame[/url]
