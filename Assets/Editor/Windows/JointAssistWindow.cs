@@ -588,8 +588,11 @@ public class JointAssistWindow : EditorWindow
     bool checkCanceled;
 
     // TEMP DEBUG (this session only — investigating overlay tilt, remove after):
-    const string kDebugLogPath = "C:/Users/user/source/repos/ShipbreakerShipbuilder/joint_tilt_debug.log";
-    static void DebugLog(string s) => System.IO.File.AppendAllText(kDebugLogPath, s + "\n");
+    // In the project folder (gitignored), so it works on any machine; a failed write never stops a Check.
+    // Resolved on first use: Application.dataPath may not be read while Unity constructs the window.
+    static string debugLogPath;
+    static string kDebugLogPath => debugLogPath ?? (debugLogPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "joint_tilt_debug.log")));
+    static void DebugLog(string s) { try { System.IO.File.AppendAllText(kDebugLogPath, s + "\n"); } catch (System.Exception) { } }
     // Raw hullA/hullB (pre-clip), reconstructed to 3D, for visual inspection — are the two
     // hulls actually the same real seam, or two unrelated surfaces flattened onto one plane?
     static List<Vector3> debugHullA3D = new List<Vector3>();
@@ -615,7 +618,7 @@ public class JointAssistWindow : EditorWindow
         hullPairBudgetMax = budget;
 
         // TEMP DEBUG (this session only): reset the log each Check so it only shows this run.
-        System.IO.File.WriteAllText(kDebugLogPath, $"=== Check run {System.DateTime.Now:HH:mm:ss} ===\n");
+        try { System.IO.File.WriteAllText(kDebugLogPath, $"=== Check run {System.DateTime.Now:HH:mm:ss} ===\n"); } catch (System.Exception) { }
 
         // Re-read data files each check so in-game updates are picked up without reopening the window
         enrichedJsaMap = null;
@@ -1715,6 +1718,68 @@ public class JointAssistWindow : EditorWindow
     }
 
     // Depth-first hierarchy order (the order GetComponentsInChildren returns): < 0 when a comes before b.
+    // ── Headless use (ClaudeBridge "jointemul") ─────────────────────────────────────────────────────
+    // The same joint search the Check runs, for scripts: one hidden window instance holds the thresholds,
+    // the per-pair triangle budget and the joint-type tables (known_assets_enriched.json, sp_jsa_map.json,
+    // jsa_compat.json). Dispose it when done (closes the progress bar the search shows on long pairs).
+    internal sealed class HeadlessSearch : System.IDisposable
+    {
+        readonly JointAssistWindow w;
+
+        // spawnThresholds: 0.05 m / 0.9 (ship spawn, JointPartsAsync); false: 0.1 m / 0.8 (runtime re-jointing).
+        public HeadlessSearch(bool spawnThresholds = true, int budget = kDefaultHullPairBudget)
+        {
+            w = CreateInstance<JointAssistWindow>();
+            w.hideFlags = HideFlags.HideAndDontSave;
+            w.compatCoplanarThreshold = spawnThresholds ? 0.05f : 0.1f;
+            w.compatCodirectionalThreshold = spawnThresholds ? 0.9f : 0.8f;
+            w.hullPairBudgetMax = budget;
+            w.EnsureEnrichedData();
+            w.EnsureJsaCompatTable();
+        }
+
+        public bool HasJsaTable => w.jsaCompatTable != null;
+        public bool Canceled => w.checkCanceled;
+
+        // The game's search from a to b (order matters: at spawn the part higher in the hierarchy searches).
+        public bool Search(MeshFilter a, MeshFilter b, out float area, out bool budgetHit)
+        {
+            w.hullPairBudgetExceeded = false;
+            w.checkCanceled = false;
+            var poly = new List<Vector2>();
+            bool found = w.TryFindJointPolygon(a, b, out _, out _, out _, out _, poly, out _, null);
+            area = found ? Mathf.Abs(SignedArea2D(poly)) : 0f;
+            budgetHit = w.hullPairBudgetExceeded;
+            return found;
+        }
+
+        // Joint type (JSA) name of a part, as the Check resolves it; null if unknown. Its per-call logging is muted.
+        public string JsaName(GameObject owner)
+        {
+            bool was = Debug.unityLogger.logEnabled;
+            Debug.unityLogger.logEnabled = false;
+            try { return w.GetJsaName(owner); }
+            finally { Debug.unityLogger.logEnabled = was; }
+        }
+
+        // jsa_compat.json verdict for two joint types; null when the pair (or the table) is missing.
+        public bool? JsaCompatible(string a, string b)
+        {
+            if (w.jsaCompatTable == null || a == null || b == null) return null;
+            string key = string.Compare(a, b, System.StringComparison.Ordinal) <= 0 ? $"{a}|{b}" : $"{b}|{a}";
+            return w.jsaCompatTable.TryGetValue(key, out bool ok) ? ok : (bool?)null;
+        }
+
+        public static List<(MeshFilter mf, GameObject owner)> PartMeshes(GameObject go) => CollectSPMeshFilters(go);
+        public static int HierarchyOrder(Transform a, Transform b) => HierarchyCompare(a, b);
+
+        public void Dispose()
+        {
+            EditorUtility.ClearProgressBar();
+            if (w != null) DestroyImmediate(w);
+        }
+    }
+
     static int HierarchyCompare(Transform a, Transform b)
     {
         var pa = new List<int>(); for (var t = a; t != null; t = t.parent) pa.Insert(0, t.GetSiblingIndex());

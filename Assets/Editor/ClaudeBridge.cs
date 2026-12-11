@@ -182,7 +182,8 @@ public static class ClaudeBridge
                 case "splitpart": result = SplitPart(cmd); break;
                 case "roomvolume": result = RoomVolume(cmd); break;
                 // { op:"setfield", path, type:"RoomContainerDefinition", prop:"m_IsAirlock", value:1 } sets one int/bool/float
-                // serialized field of a component on the object; returns the old and new value
+                // serialized field of a component on the object, or an object reference given as an asset path
+                // (type:"MeshRenderer", prop:"m_Materials.Array.data[0]", value:"Assets/.../x.mat"); returns old and new
                 case "setfield":   result = SetField(cmd); break;
                 case "bakeparts": result = BakeParts(cmd); break;
                 case "disablechild": result = DisableChild(cmd); break;
@@ -214,8 +215,13 @@ public static class ClaudeBridge
                     var st = PrefabStageUtility.GetCurrentPrefabStage();
                     if (st == null) { result = "no prefab stage"; break; }
                     var ap = st.assetPath;
-                    PrefabUtility.SaveAsPrefabAsset(st.prefabContentsRoot, ap, out bool okSave);
-                    st.ClearDirtiness();
+                    // Save through the stage itself (what its Save button and autosave use). Writing the asset with
+                    // PrefabUtility.SaveAsPrefabAsset left the stage's delayed autosave pending; it then ran after the
+                    // stage was closed and logged "We should have a valid m_PrefabContentsRoot when saving to prefab asset".
+                    bool okSave;
+                    var stageSave = st.GetType().GetMethod("SavePrefab", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                    if (stageSave != null && stageSave.ReturnType == typeof(bool)) okSave = (bool)stageSave.Invoke(st, null);
+                    else { PrefabUtility.SaveAsPrefabAsset(st.prefabContentsRoot, ap, out okSave); st.ClearDirtiness(); }
                     if (op == "closeprefab") UnityEditor.SceneManagement.StageUtility.GoToMainStage();
                     result = (okSave ? "saved " : "SAVE FAILED ") + ap;
                     break;
@@ -226,6 +232,8 @@ public static class ClaudeBridge
                 case "prefabdump": result = PrefabDump(cmd); break;
                 case "setoi":     result = SetOi(cmd); break;
                 case "meshcast":  result = MeshCast(cmd); break;
+                case "jointemul": result = JointEmul(cmd); break;
+                case "convexaudit": result = ConvexAudit(cmd); break;
                 case "signmat":   result = SignMat(cmd); break;
                 case "placeprefab": result = PlacePrefab(cmd); break;
                 case "hardpoint": result = HardPointOp(cmd); break;
@@ -535,6 +543,14 @@ public static class ClaudeBridge
             case SerializedPropertyType.Boolean: old = p.boolValue.ToString(); p.boolValue = (int)cmd["value"] != 0; break;
             case SerializedPropertyType.Integer: old = p.intValue.ToString(); p.intValue = (int)cmd["value"]; break;
             case SerializedPropertyType.Float: old = p.floatValue.ToString(); p.floatValue = (float)cmd["value"]; break;
+            case SerializedPropertyType.ObjectReference:
+            {
+                // value = asset path (e.g. a material for prop "m_Materials.Array.data[0]" on a MeshRenderer)
+                var asset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>((string)cmd["value"]);
+                if (asset == null) throw new Exception("Asset not found: " + cmd["value"]);
+                old = p.objectReferenceValue != null ? AssetDatabase.GetAssetPath(p.objectReferenceValue) : "null";
+                p.objectReferenceValue = asset; break;
+            }
             default: throw new Exception("Unsupported property type " + p.propertyType);
         }
         so.ApplyModifiedPropertiesWithoutUndo(); Dirty(t.gameObject);
@@ -3240,6 +3256,329 @@ public static class ClaudeBridge
             foreach (var d in deferred) queue.Enqueue(d);
         }
         return new JObject { ["deletedInScene"] = direct, ["deletedFromPrefab"] = fromPrefab, ["notFound"] = notFound };
+    }
+
+    // ── joint emulation / convex audit ───────────────────────────────────────
+
+    // Active StructurePart meshes below a path (the part itself, or every part in a group), as the Joint Assist
+    // window collects them: loader-owned display meshes are owned by their AddressableLoader object.
+    static List<(MeshFilter mf, GameObject owner)> ActivePartMeshes(string path)
+    {
+        var t = Find(path);
+        if (t == null) throw new Exception("Not found: " + path);
+        return JointAssistWindow.HeadlessSearch.PartMeshes(t.gameObject)
+            .Where(p => p.mf.gameObject.activeInHierarchy && p.owner.activeInHierarchy).ToList();
+    }
+
+    static string PartLabel((MeshFilter mf, GameObject owner) p) =>
+        PathOf(p.owner) + (p.mf.gameObject != p.owner ? " :: " + p.mf.name : "");
+
+    static Bounds WorldBounds(MeshFilter mf)
+    {
+        var m = mf.transform.localToWorldMatrix; var lb = mf.sharedMesh.bounds;
+        var b = new Bounds(m.MultiplyPoint3x4(lb.center), Vector3.zero);
+        for (int i = 0; i < 8; i++)
+            b.Encapsulate(m.MultiplyPoint3x4(lb.center + Vector3.Scale(lb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));
+        return b;
+    }
+
+    // { op:"jointemul", paths:[...], under:"Tachi", near:0.06, runtime:false, budget:2000000, out:"C:/.../before.json" }
+    // Emulates the game's joint search between every part at `paths` (a path may be a group: all StructureParts
+    // below it) and every active StructurePart under `under` whose bounds come within `near` m. It runs the Joint
+    // Assist window's port of JointHelper.TryFindJointPolygonsJob in the game's spawn order (the part higher in the
+    // hierarchy searches) and reversed, with the spawn thresholds (0.05 m / 0.9) or, runtime:true, the runtime ones
+    // (0.1 m / 0.8). Per pair: geometry match each way and the joint polygon's area, both joint types (JSA) and the
+    // jsa_compat.json verdict, each part's MandatoryJointContainer, and
+    //   verdict  joint    match in game order, and the parts share an MJC or their joint types are compatible
+    //            one-way  match only in the reverse order, so no joint at spawn (see the user guide, one-way joints)
+    //            group-no match, but both are panels (JOINT_Panel*) in different MJCs: panels do not joint across groups
+    //            type-no  match, but different MJCs and incompatible joint types
+    //            type-?   match, different MJCs, joint-type verdict unknown (jsa_compat.json or the pair missing)
+    //            none     no match either way
+    // Per target: joints, one-way pairs and partners. `out` writes everything as JSON for a before/after comparison.
+    // This emulates the editor check; an in-game spawn census (PartInfoLogger) is still the final word.
+    static JToken JointEmul(JObject cmd)
+    {
+        var root = (string)cmd["under"] ?? "Tachi";
+        float near = (float?)cmd["near"] ?? 0.06f;
+        var all = ActivePartMeshes(root);
+        var targets = new List<(MeshFilter mf, GameObject owner)>();
+        foreach (var p in cmd["paths"]) targets.AddRange(ActivePartMeshes((string)p));
+        var targetSet = new HashSet<MeshFilter>(targets.Select(t => t.mf));
+        var bounds = all.Concat(targets).GroupBy(p => p.mf).ToDictionary(g => g.Key, g => WorldBounds(g.Key));
+
+        var pairs = new JArray();
+        var perTarget = targets.GroupBy(t => t.owner).ToDictionary(g => g.Key, g => new JObject
+            { ["joints"] = 0, ["oneWay"] = 0, ["typeBlocked"] = 0, ["partners"] = new JArray() });
+        var done = new HashSet<(int, int)>();
+        int budgetHits = 0; bool canceled = false;
+        using (var s = new JointAssistWindow.HeadlessSearch(!((bool?)cmd["runtime"] ?? false), (int?)cmd["budget"] ?? 2_000_000))
+        {
+            foreach (var ta in targets)
+            {
+                var eb = bounds[ta.mf]; eb.Expand(near * 2f);
+                foreach (var cb in all)
+                {
+                    if (cb.mf == ta.mf || cb.owner == ta.owner || !eb.Intersects(bounds[cb.mf])) continue;
+                    int ia = ta.mf.GetInstanceID(), ib = cb.mf.GetInstanceID();
+                    if (!done.Add(ia < ib ? (ia, ib) : (ib, ia))) continue;
+
+                    var a = ta; var b = cb;
+                    if (JointAssistWindow.HeadlessSearch.HierarchyOrder(a.mf.transform, b.mf.transform) > 0) { a = cb; b = ta; }
+                    bool fwd = s.Search(a.mf, b.mf, out float area, out bool hit1);
+                    if (s.Canceled) { canceled = true; break; }
+                    bool rev = s.Search(b.mf, a.mf, out float areaRev, out bool hit2);
+                    if (s.Canceled) { canceled = true; break; }
+                    if (hit1 || hit2) budgetHits++;
+
+                    var mjcA = a.owner.GetComponentInParent<BBI.Unity.Game.MandatoryJointContainer>();
+                    var mjcB = b.owner.GetComponentInParent<BBI.Unity.Game.MandatoryJointContainer>();
+                    bool sameMjc = mjcA != null && mjcA == mjcB;
+                    string jsaA = s.JsaName(a.owner), jsaB = s.JsaName(b.owner);
+                    bool? compat = s.JsaCompatible(jsaA, jsaB);
+                    // Panels in different groups do not joint to each other (user guide, "Checking that a hull group can
+                    // be released"); the rule covers panel to panel only, so mount and prop types still joint across groups.
+                    bool groupPanels = !sameMjc && mjcA != null && mjcB != null
+                        && jsaA != null && jsaB != null && jsaA.StartsWith("JOINT_Panel") && jsaB.StartsWith("JOINT_Panel");
+                    string verdict = !fwd && !rev ? "none" : !fwd ? "one-way"
+                        : sameMjc ? "joint" : groupPanels ? "group-no"
+                        : compat == true ? "joint" : compat == false ? "type-no" : "type-?";
+                    if (verdict == "none" && !((bool?)cmd["listNone"] ?? false)) continue;
+
+                    pairs.Add(new JObject
+                    {
+                        ["a"] = PartLabel(a), ["b"] = PartLabel(b), ["verdict"] = verdict,
+                        ["gameOrder"] = fwd, ["reverse"] = rev, ["area"] = Math.Round(Math.Max(area, areaRev), 5),
+                        ["jsaA"] = jsaA, ["jsaB"] = jsaB, ["jsaCompat"] = compat.HasValue ? (JToken)compat.Value : null,
+                        ["mjcA"] = mjcA != null ? mjcA.name : null, ["mjcB"] = mjcB != null ? mjcB.name : null,
+                        ["budgetHit"] = hit1 || hit2
+                    });
+                    foreach (var side in new[] { (me: a, other: b), (me: b, other: a) })
+                    {
+                        if (!targetSet.Contains(side.me.mf) || !perTarget.TryGetValue(side.me.owner, out var tj)) continue;
+                        if (verdict == "joint") { tj["joints"] = (int)tj["joints"] + 1; ((JArray)tj["partners"]).Add(PartLabel(side.other)); }
+                        else if (verdict == "one-way") tj["oneWay"] = (int)tj["oneWay"] + 1;
+                        else if (verdict == "type-no") tj["typeBlocked"] = (int)tj["typeBlocked"] + 1;
+                    }
+                }
+                if (canceled) break;
+            }
+            var res = new JObject
+            {
+                ["targets"] = new JObject(perTarget.Select(kv => new JProperty(PathOf(kv.Key), kv.Value))),
+                ["pairs"] = pairs, ["jsaTable"] = s.HasJsaTable, ["budgetHits"] = budgetHits, ["canceled"] = canceled,
+                ["thresholds"] = ((bool?)cmd["runtime"] ?? false) ? "runtime 0.1 m / 0.8" : "spawn 0.05 m / 0.9"
+            };
+            if (cmd["out"] != null) File.WriteAllText((string)cmd["out"], res.ToString());
+            return res;
+        }
+    }
+
+    static Vector3 ClosestOnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+    {
+        Vector3 ab = b - a, ac = c - a, ap = p - a;
+        float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+        if (d1 <= 0 && d2 <= 0) return a;
+        Vector3 bp = p - b; float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+        if (d3 >= 0 && d4 <= d3) return b;
+        float vc = d1 * d4 - d3 * d2;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) return a + ab * (d1 / (d1 - d3));
+        Vector3 cp = p - c; float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+        if (d6 >= 0 && d5 <= d6) return c;
+        float vb = d5 * d2 - d1 * d6;
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
+        float va = d3 * d6 - d5 * d4;
+        if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+        float den = 1f / (va + vb + vc);
+        return a + ab * (vb * den) + ac * (vc * den);
+    }
+
+    // Convex hull of world points for convexaudit, built here rather than with the editor's ConvexHull3D (a float,
+    // display-only hull that drops and duplicates faces on flat meshes with many coplanar points). Incremental hull in
+    // double precision: each new face takes the winding of the visible face it replaces across its horizon edge, so
+    // faces stay outward without an inside test; a point counts as outside a face only beyond a tolerance scaled to
+    // the part's size (coplanar points are absorbed). Returns outward triangles with their plane (n, d).
+    // capped: more than maxPoints distinct points were thinned (every Nth); dropped: faces that failed the final
+    // check that every point lies behind them (should be 0; reported so a bad hull shows).
+    static List<(Vector3 a, Vector3 b, Vector3 c, Vector3 n, float d)> HullFaces(Vector3[] input, out bool capped, out int dropped, int maxPoints = 4000)
+    {
+        var res = new List<(Vector3, Vector3, Vector3, Vector3, float)>();
+        capped = false; dropped = 0;
+        // snapped to a 0.1 mm grid: near-duplicate points (a hair apart across a cell edge) make sliver faces whose
+        // normals are noise, which corrupts every later step
+        var P = input.Select(p => new Vector3Int(Mathf.RoundToInt(p.x * 10000), Mathf.RoundToInt(p.y * 10000), Mathf.RoundToInt(p.z * 10000)))
+                     .Distinct().Select(k => new[] { k.x / 10000.0, k.y / 10000.0, k.z / 10000.0 }).ToList();
+        if (P.Count > maxPoints) { capped = true; int st = (P.Count + maxPoints - 1) / maxPoints; P = P.Where((p, i) => i % st == 0).ToList(); }
+        int n = P.Count;
+        if (n < 4) return res;
+        Func<double[], double[], double[]> sub = (a, b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+        Func<double[], double[], double> dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        Func<double[], double[], double[]> crs = (a, b) => new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        double scale = 0; for (int k = 0; k < 3; k++) scale = Math.Max(scale, P.Max(p => p[k]) - P.Min(p => p[k]));
+        double eps = Math.Max(1e-9, scale * 1e-7);
+
+        // seed tetrahedron
+        int i0 = 0, i1 = -1, i2 = -1, i3 = -1; double best = 0;
+        for (int i = 1; i < n; i++) { var dd = sub(P[i], P[i0]); double q = dot(dd, dd); if (q > best) { best = q; i1 = i; } }
+        best = 0; var e01 = sub(P[i1], P[i0]);
+        for (int i = 0; i < n; i++) { var c = crs(e01, sub(P[i], P[i0])); double q = dot(c, c); if (q > best) { best = q; i2 = i; } }
+        if (i2 < 0 || best < eps * eps * scale * scale) return res;
+        var nrm0 = crs(e01, sub(P[i2], P[i0])); best = 0;
+        for (int i = 0; i < n; i++) { double q = Math.Abs(dot(nrm0, sub(P[i], P[i0]))); if (q > best) { best = q; i3 = i; } }
+        if (i3 < 0 || best / Math.Sqrt(dot(nrm0, nrm0)) < eps) return res;
+
+        var faces = new List<int[]>();       // a, b, c wound outward
+        var fn = new List<double[]>();       // unit normal
+        var fd = new List<double>();
+        var alive = new List<bool>();
+        Action<int, int, int> add = (a, b, c) =>
+        {
+            var nn = crs(sub(P[b], P[a]), sub(P[c], P[a])); double l = Math.Sqrt(dot(nn, nn));
+            if (l > 0) nn = new[] { nn[0] / l, nn[1] / l, nn[2] / l };
+            faces.Add(new[] { a, b, c }); fn.Add(nn); fd.Add(dot(nn, P[a])); alive.Add(true);
+        };
+        var cen = new double[3]; foreach (var i in new[] { i0, i1, i2, i3 }) for (int k = 0; k < 3; k++) cen[k] += P[i][k] / 4;
+        foreach (var t in new[] { new[] { i0, i1, i2 }, new[] { i0, i1, i3 }, new[] { i0, i2, i3 }, new[] { i1, i2, i3 } })
+        {
+            var nn = crs(sub(P[t[1]], P[t[0]]), sub(P[t[2]], P[t[0]]));
+            if (dot(nn, sub(cen, P[t[0]])) > 0) add(t[0], t[2], t[1]); else add(t[0], t[1], t[2]);
+        }
+
+        for (int pi = 0; pi < n; pi++)
+        {
+            if (pi == i0 || pi == i1 || pi == i2 || pi == i3) continue;
+            var vis = new List<int>();
+            for (int f = 0; f < faces.Count; f++)
+                if (alive[f] && dot(fn[f], P[pi]) - fd[f] > eps) vis.Add(f);
+            if (vis.Count == 0) continue;
+            var dirEdges = new HashSet<(int, int)>();
+            foreach (var f in vis) { var t = faces[f]; dirEdges.Add((t[0], t[1])); dirEdges.Add((t[1], t[2])); dirEdges.Add((t[2], t[0])); }
+            foreach (var f in vis) alive[f] = false;
+            // horizon: a directed edge of the visible region whose reverse is not in it (its other face stays)
+            foreach (var (a, b) in dirEdges.ToList())
+                if (!dirEdges.Contains((b, a))) add(a, b, pi);
+        }
+
+        for (int f = 0; f < faces.Count; f++)
+        {
+            if (!alive[f]) continue;
+            var t = faces[f];
+            var nn = new Vector3((float)fn[f][0], (float)fn[f][1], (float)fn[f][2]);
+            if (nn == Vector3.zero) continue;                         // zero-area sliver
+            if (P.Any(p => dot(fn[f], p) - fd[f] > Math.Max(eps * 10, 1e-5))) { dropped++; continue; }
+            Func<int, Vector3> V = i => new Vector3((float)P[i][0], (float)P[i][1], (float)P[i][2]);
+            res.Add((V(t[0]), V(t[1]), V(t[2]), nn, (float)fd[f]));
+        }
+        return res;
+    }
+
+    // World-space sample points of a mesh: vertices, edge middles and triangle centres.
+    static List<Vector3> MeshSamples(Mesh m, Matrix4x4 w)
+    {
+        var v = m.vertices; var t = m.triangles; var pts = new List<Vector3>(v.Length + t.Length);
+        foreach (var x in v) pts.Add(w.MultiplyPoint3x4(x));
+        for (int i = 0; i < t.Length; i += 3)
+        {
+            Vector3 a = w.MultiplyPoint3x4(v[t[i]]), b = w.MultiplyPoint3x4(v[t[i + 1]]), c = w.MultiplyPoint3x4(v[t[i + 2]]);
+            pts.Add((a + b) / 2); pts.Add((b + c) / 2); pts.Add((c + a) / 2); pts.Add((a + b + c) / 3);
+        }
+        return pts;
+    }
+
+    // { op:"convexaudit", paths:[...], under:"Tachi", tol:0.005, cover:0.005, step:0.05, maxSamples:20000 }
+    // For every active StructurePart at `paths` (a group = every StructurePart below it): the convex hull of its
+    // collider mesh (MeshCollider.sharedMesh, else the MeshFilter's), which is the shape the game collides with.
+    //   hullArea   the hull's surface area (m²)
+    //   wallArea   the part of the hull surface more than `cover` m from the part's own mesh: collider surface with
+    //              nothing visible on it, i.e. an invisible wall (sampled about every `step` m). It counts the
+    //              outward-facing hull too; whether a wall faces a room or open space outside the ship is not judged
+    //   embedded   other active StructureParts under `under` with sample points (vertices, edge middles, triangle
+    //              centres) more than `tol` m inside this hull: share of their points and the deepest one
+    //   capped     the hull came from a thinned point set (over 4000 distinct vertices), so it is approximate
+    //   closure    |sum of area-weighted face normals| / hull area: about 0 for a closed hull; larger = faces missing
+    //   droppedFaces  hull faces that failed the final check (a point in front of them); should be 0
+    static JToken ConvexAudit(JObject cmd)
+    {
+        var root = (string)cmd["under"] ?? "Tachi";
+        float tol = (float?)cmd["tol"] ?? 0.005f, cover = (float?)cmd["cover"] ?? 0.005f, step = (float?)cmd["step"] ?? 0.05f;
+        int maxSamples = (int?)cmd["maxSamples"] ?? 20000;
+        var all = ActivePartMeshes(root);
+        var targets = new List<(MeshFilter mf, GameObject owner)>();
+        foreach (var p in cmd["paths"]) targets.AddRange(ActivePartMeshes((string)p));
+        var res = new JArray();
+        var rnd = new System.Random(1);
+        foreach (var t in targets)
+        {
+            var mc = t.mf.GetComponent<MeshCollider>();
+            var colMesh = mc != null && mc.sharedMesh != null ? mc.sharedMesh : t.mf.sharedMesh;
+            var w = t.mf.transform.localToWorldMatrix;
+            // Hull in the mesh's own coordinates (exact asset values; world positions in float carry ~1e-5 m of rounding
+            // far from the origin, which breaks a tight coplanarity tolerance), then moved to world space.
+            var hullLocal = HullFaces(colMesh.vertices, out bool capped, out int dropped);
+            if (hullLocal.Count == 0) { res.Add(new JObject { ["part"] = PartLabel(t), ["error"] = "no hull" }); continue; }
+            var nw = w.inverse.transpose;
+            var hull = hullLocal.Select(h =>
+            {
+                Vector3 a = w.MultiplyPoint3x4(h.a), b = w.MultiplyPoint3x4(h.b), c = w.MultiplyPoint3x4(h.c);
+                var nn = nw.MultiplyVector(h.n).normalized;
+                return (a: a, b: b, c: c, n: nn, d: Vector3.Dot(nn, a));
+            }).ToList();
+            var planes = hull.Select(h => (n: h.n, d: h.d)).ToArray();
+            float hullArea = hull.Sum(h => Vector3.Cross(h.b - h.a, h.c - h.a).magnitude / 2f);
+            // a closed hull's area-weighted normals sum to zero; anything else means faces are missing
+            var areaNormal = Vector3.zero; foreach (var h in hull) areaNormal += h.n * (Vector3.Cross(h.b - h.a, h.c - h.a).magnitude / 2f);
+            float closure = areaNormal.magnitude / Mathf.Max(1e-6f, hullArea);
+
+            // invisible wall: hull surface not on the part's own (render) mesh
+            var own = t.mf.sharedMesh; var ov = own.vertices.Select(v => w.MultiplyPoint3x4(v)).ToArray(); var ot = own.triangles;
+            float st = Mathf.Max(step, Mathf.Sqrt(hullArea / maxSamples));
+            double wall = 0; int samples = 0;
+            foreach (var h in hull)
+            {
+                float area = Vector3.Cross(h.b - h.a, h.c - h.a).magnitude / 2f;
+                int n = Mathf.Max(1, Mathf.CeilToInt(area / (st * st)));
+                int uncovered = 0;
+                for (int k = 0; k < n; k++)
+                {
+                    double r1 = Math.Sqrt(rnd.NextDouble()), r2 = rnd.NextDouble();
+                    var p = h.a * (float)(1 - r1) + h.b * (float)(r1 * (1 - r2)) + h.c * (float)(r1 * r2);
+                    float best = float.MaxValue;
+                    for (int i = 0; i < ot.Length && best > cover; i += 3)
+                        best = Mathf.Min(best, (p - ClosestOnTriangle(p, ov[ot[i]], ov[ot[i + 1]], ov[ot[i + 2]])).magnitude);
+                    if (best > cover) uncovered++;
+                }
+                samples += n;
+                wall += area * uncovered / n;
+            }
+
+            // other parts inside the hull
+            var hb = new Bounds(hull[0].a, Vector3.zero);
+            foreach (var h in hull) { hb.Encapsulate(h.a); hb.Encapsulate(h.b); hb.Encapsulate(h.c); }
+            var emb = new JArray();
+            foreach (var o in all)
+            {
+                if (o.owner == t.owner || o.mf == t.mf || !hb.Intersects(WorldBounds(o.mf))) continue;
+                var pts = MeshSamples(o.mf.sharedMesh, o.mf.transform.localToWorldMatrix);
+                int inside = 0; float deepest = 0;
+                foreach (var p in pts)
+                {
+                    float depth = float.MaxValue;
+                    foreach (var pl in planes) { depth = Mathf.Min(depth, pl.d - Vector3.Dot(pl.n, p)); if (depth <= tol) break; }
+                    if (depth > tol) { inside++; deepest = Mathf.Max(deepest, depth); }
+                }
+                if (inside > 0)
+                    emb.Add(new JObject { ["part"] = PartLabel(o), ["share"] = Math.Round((double)inside / pts.Count, 3), ["deepest"] = Math.Round(deepest, 4) });
+            }
+            res.Add(new JObject
+            {
+                ["part"] = PartLabel(t), ["hullArea"] = Math.Round(hullArea, 3), ["wallArea"] = Math.Round(wall, 3),
+                ["samples"] = samples, ["capped"] = capped, ["hullTriangles"] = hull.Count, ["droppedFaces"] = dropped, ["closure"] = Math.Round(closure, 4),
+                ["embedded"] = new JArray(emb.OrderByDescending(e => (double)e["deepest"]))
+            });
+        }
+        var outObj = new JObject { ["parts"] = res, ["totalWallArea"] = Math.Round(res.Sum(r => (double?)r["wallArea"] ?? 0), 3) };
+        if (cmd["out"] != null) File.WriteAllText((string)cmd["out"], outObj.ToString());
+        return outObj;
     }
 
     // ── validate ─────────────────────────────────────────────────────────────
